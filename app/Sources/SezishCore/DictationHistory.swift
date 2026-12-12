@@ -6,8 +6,8 @@ public enum DictationHistoryError: Error, Equatable {
 }
 
 /// FIFO store of the last `maxCount` dictations. Metadata lives in `index.json`;
-/// each dictation's audio is a sibling `.wav`. Adding past the cap drops the oldest
-/// record and deletes its `.wav` from disk. The directory is injected (temp dir in tests).
+/// each successful take has matching WAV and UTF-8 text files. By default retain
+/// the current dictation and ten previous ones.
 /// Takes without a transcript are outside the cap: they are the only ones still worth
 /// recovering, so they stay until a retry succeeds or the user deletes them.
 public final class DictationHistory {
@@ -17,12 +17,16 @@ public final class DictationHistory {
     private let maxCount: Int
     private let indexURL: URL
 
-    public init(directory: URL, maxCount: Int = 10) throws {
+    public init(directory: URL, maxCount: Int = 11) throws {
         self.directory = directory
         self.maxCount = maxCount
         self.indexURL = directory.appendingPathComponent("index.json")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.records = Self.load(from: indexURL)
+        // Older versions kept the only copy of the text in index.json.
+        for record in records where !record.needsTranscript {
+            exportTranscript(record)
+        }
     }
 
     @discardableResult
@@ -34,9 +38,7 @@ public final class DictationHistory {
         try WAVFile.write(samples16k, to: audioURL)
         let record = DictationRecord(
             id: id, date: Date(), text: text, audioURL: audioURL, engine: engine, error: error)
-        records.append(record)
-        try evictOverflow()
-        try persist()
+        try commit(records + [record], changed: record)
         return record
     }
 
@@ -47,13 +49,14 @@ public final class DictationHistory {
             throw DictationHistoryError.unknownRecord
         }
         let old = records[index]
-        records[index] = DictationRecord(
+        let updated = DictationRecord(
             id: old.id, date: old.date, text: text, audioURL: old.audioURL,
             engine: engine, error: error)
         // The updated record is the oldest one with text, so plain eviction would drop it
         // and its audio the moment the retry succeeded. The next add treats it normally.
-        try evictOverflow(keeping: id)
-        try persist()
+        var next = records
+        next[index] = updated
+        try commit(next, changed: updated, keeping: id)
     }
 
     /// Drops the record and its audio. A `.wav` that is already gone is not an error:
@@ -62,11 +65,10 @@ public final class DictationHistory {
         guard let index = records.firstIndex(where: { $0.id == id }) else {
             throw DictationHistoryError.unknownRecord
         }
-        let removed = records.remove(at: index)
-        if let url = removed.audioURL {
-            try? FileManager.default.removeItem(at: url)
-        }
-        try persist()
+        var next = records
+        let removed = next.remove(at: index)
+        try persist(next)
+        deleteFiles(of: removed)
     }
 
     /// The stored audio back as 16 kHz mono samples, ready to be transcribed again.
@@ -81,22 +83,47 @@ public final class DictationHistory {
         return samples
     }
 
-    private func evictOverflow(keeping protected: UUID? = nil) throws {
-        func counts(_ record: DictationRecord) -> Bool {
-            !record.needsTranscript && record.id != protected
+    private func commit(_ candidates: [DictationRecord], changed: DictationRecord, keeping protected: UUID? = nil) throws {
+        let counted = candidates.filter { !$0.needsTranscript && $0.id != protected }
+        let evicted = counted.dropLast(maxCount)
+        let ids = Set(evicted.map(\.id))
+        // Commit the index before deleting either file. A failed write leaves
+        // the old history usable, including the audio needed for retries.
+        try persist(candidates.filter { !ids.contains($0.id) })
+        if !ids.contains(changed.id) {
+            exportTranscript(changed)
         }
-        while records.filter(counts).count > maxCount,
-              let index = records.firstIndex(where: counts) {
-            let evicted = records.remove(at: index)
-            if let url = evicted.audioURL {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
+        for record in evicted { deleteFiles(of: record) }
     }
 
-    private func persist() throws {
-        let data = try JSONEncoder().encode(records)
+    private func persist(_ next: [DictationRecord]) throws {
+        let data = try JSONEncoder().encode(next)
         try data.write(to: indexURL, options: .atomic)
+        records = next
+    }
+
+    private func transcriptURL(_ record: DictationRecord) -> URL {
+        directory.appendingPathComponent("\(record.id.uuidString).txt")
+    }
+
+    private func exportTranscript(_ record: DictationRecord) {
+        let url = transcriptURL(record)
+        if record.needsTranscript {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        // The index is authoritative. A failed export must not disable history
+        // or prevent pasting. Reopening repairs missing or stale copies.
+        let data = Data(record.text.utf8)
+        guard (try? Data(contentsOf: url)) != data else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func deleteFiles(of record: DictationRecord) {
+        if let url = record.audioURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try? FileManager.default.removeItem(at: transcriptURL(record))
     }
 
     private static func load(from url: URL) -> [DictationRecord] {
