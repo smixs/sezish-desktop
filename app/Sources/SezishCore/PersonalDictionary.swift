@@ -48,9 +48,20 @@ public struct PersonalDictionary: Sendable {
                                           options: .caseInsensitive)
     }
 
-    public mutating func save(_ word: String, aliases: [String], to url: URL) throws {
-        let entry = Entry(word: Self.clean(word), aliases: aliases.map(Self.clean).filter { !$0.isEmpty })
-        let next = try Self(entries: entries + [entry])
+    public mutating func save(_ word: String, aliases: [String], replacing id: String? = nil, to url: URL) throws {
+        let name = Self.clean(word)
+        var seen = Set([name.lowercased()])
+        let variants = aliases.map(Self.clean).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        let entry = Entry(word: name, aliases: variants)
+        let remaining = entries.filter { $0.id != id }
+        guard !remaining.contains(where: { $0.id == entry.id }) else { throw Problem.conflict }
+        let next = try Self(entries: remaining + [entry])
+        try next.write(to: url)
+        self = next
+    }
+
+    public mutating func remove(_ id: String, from url: URL) throws {
+        let next = try Self(entries: entries.filter { $0.id != id })
         try next.write(to: url)
         self = next
     }
