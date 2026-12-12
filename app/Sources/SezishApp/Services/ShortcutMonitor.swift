@@ -29,7 +29,7 @@ final class ShortcutMonitor: HotkeyMonitor {
     var onPressed: (() -> Void)?
     var onReleased: (() -> Void)?
 
-    /// Armed by AppState only while dictation is recording. When armed, a *plain* Esc keyDown
+    /// Armed by AppState only while dictation is recording. When armed, Esc (apart from the held shortcut)
     /// is swallowed and reported via `onEscapeCancel`; its keyUp (and auto-repeats until then)
     /// are swallowed too, so the focused app never sees half of an Esc pair.
     var isEscapeArmed = false
@@ -88,13 +88,14 @@ final class ShortcutMonitor: HotkeyMonitor {
         }
     }
 
-    /// Returns `true` when the keyDown must be swallowed: an armed plain Esc (cancel), or a
+    /// Returns `true` when the keyDown must be swallowed: an armed Esc (cancel), or a
     /// matched `.key` shortcut. The press fires on the first match; auto-repeat keyDowns while
     /// held are still swallowed but do not re-fire `onPressed`.
     func handleKeyDown(keyCode: Int, flagsRaw: UInt64) -> Bool {
-        if keyCode == Self.escKeyCode, flagsRaw & Shortcut.allModifierFlags == 0 {
-            if isSwallowingEscape { return true } // auto-repeat while Esc is held
-            if isEscapeArmed {
+        if keyCode == Self.escKeyCode {
+            if isSwallowingEscape { return true } // auto-repeat even after the shortcut is up
+            let held = isHolding ? shortcut.modifierFlagsRaw : 0
+            if isEscapeArmed, flagsRaw & Shortcut.allModifierFlags & ~held == 0 {
                 isSwallowingEscape = true
                 onEscapeCancel?()
                 return true
