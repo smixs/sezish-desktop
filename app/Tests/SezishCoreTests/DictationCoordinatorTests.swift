@@ -388,6 +388,50 @@ private let longEnough = voiced(8_000)
 
     // MARK: - Esc cancel
 
+    @Test func cancellationRecoversOnlyLocalWordsOutsideRegularHistory() async throws {
+        let (history, dir) = try tmpHistory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = try history.add(text: "оставить", samples16k: longEnough)
+        let folder = dir.appendingPathComponent("Cancelled")
+        let cancelled = try DictationHistory(directory: folder, maxCount: 1)
+        let cloud = MockTranscriber(.success("запрос в облако недопустим"))
+        let inserter = MockInserter()
+        let coord = DictationCoordinator(mic: MockMic(samples: longEnough), transcriber: cloud,
+            engine: "cloud", inserter: inserter, history: history)
+        for word in ["первая", "вторая"] {
+            coord.begin()
+            await coord.cancel(recoverInto: cancelled, using: MockTranscriber(.success(word)))
+            #expect(coord.state == .idle)
+        }
+        #expect(cloud.callCount == 0)
+        #expect(inserter.inserted.isEmpty)
+        #expect(history.records == [old])
+        let reopened = try DictationHistory(directory: folder)
+        #expect(reopened.records.map(\.text) == ["вторая"])
+        let record = try #require(reopened.records.first)
+        #expect(record.audioURL == nil)
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(Set(files) == Set(["index.json", "\(record.id).txt"]))
+        try reopened.remove(id: record.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["index.json"])
+    }
+
+    @Test func cancellationSkipsSilenceShortTakesAndMissingLocalModel() async throws {
+        let (history, dir) = try tmpHistory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cancelled = try DictationHistory(directory: dir.appendingPathComponent("Cancelled"))
+        let local = MockTranscriber(.success("тишина"))
+        for samples in [[Float](repeating: 0, count: 8000), Array(longEnough.prefix(120)), longEnough] {
+            let coord = DictationCoordinator(mic: MockMic(samples: samples), transcriber: local,
+                engine: "local", inserter: MockInserter(), history: history)
+            coord.begin()
+            await coord.cancel(recoverInto: cancelled, using: samples == longEnough ? nil : local)
+        }
+        #expect(local.callCount == 0)
+        #expect(cancelled.records.isEmpty)
+        #expect(history.records.isEmpty)
+    }
+
     @Test func cancelDiscardsEverything() async throws {
         let (history, dir) = try tmpHistory()
         defer { try? FileManager.default.removeItem(at: dir) }
