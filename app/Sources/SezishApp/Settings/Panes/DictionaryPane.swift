@@ -44,7 +44,7 @@ struct DictionaryPane: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if results.isEmpty {
-                            Text(query.isEmpty ? (uz ? "Masalan, Raycast → рейкаст" : "Например, Raycast слышится как «рейкаст»") : s.nothingFound)
+                            Text(query.isEmpty ? (uz ? "Masalan, SwiftUI uchun «svift yu ay» variantini qoʼshing" : "Например, для SwiftUI добавь вариант «свифт ю ай»") : s.nothingFound)
                                 .foregroundStyle(Brand.muted).padding()
                         }
                         ForEach(results) { entry in
