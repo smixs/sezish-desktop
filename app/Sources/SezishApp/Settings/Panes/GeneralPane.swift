@@ -200,7 +200,8 @@ struct GeneralPane: View {
     }
 
     private var advancedCard: some View {
-        SettingsCard {
+        @Bindable var state = appState
+        return SettingsCard {
             SettingsRow(icon: "globe", title: appState.strings.language) {
                 Picker("", selection: languageBinding) {
                     Text("Oʼzbekcha").tag(AppLanguage.uz)
@@ -209,6 +210,9 @@ struct GeneralPane: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .fixedSize()
+            }
+            SettingsRow(icon: "arrow.uturn.backward", title: s.keepCancelled, hint: s.cancelledHint) {
+                Toggle(s.keepCancelled, isOn: $state.keepCancelled).labelsHidden()
             }
             SettingsRow(icon: "eye.slash", title: appState.strings.launchHiddenToggle,
                         hint: appState.strings.launchHiddenHint) {

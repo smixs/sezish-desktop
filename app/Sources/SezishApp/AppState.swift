@@ -37,6 +37,11 @@ final class AppState {
     var meetingStartDate: Date?
     // Setter is used from the AppStateHistory.swift extension (same module).
     var dictations: [DictationRecord] = []
+    var cancelledDictations: [DictationRecord] = []
+    @ObservationIgnored let cancelledHistory: DictationHistory?
+    var keepCancelled = UserDefaults.standard.bool(forKey: "keepCancelled") {
+        didSet { UserDefaults.standard.set(keepCancelled, forKey: "keepCancelled") }
+    }
     /// The dictation being recognised again, if any: one retry at a time, and the
     /// menu draws a spinner in place of its ↻.
     var retryingDictation: UUID?
@@ -182,7 +187,11 @@ final class AppState {
         accessibilityTrusted = AXIsProcessTrusted()
         microphoneAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         history = Self.historyDirectory.flatMap { try? DictationHistory(directory: $0) }
+        cancelledHistory = Self.historyDirectory.flatMap {
+            try? DictationHistory(directory: $0.appendingPathComponent("Cancelled", isDirectory: true))
+        }
         dictations = history?.records ?? []
+        cancelledDictations = cancelledHistory?.records ?? []
 
         autoRecordMeetings = settings.autoRecordMeetings
         soundsEnabled = settings.playSounds
@@ -517,15 +526,23 @@ final class AppState {
     }
 
     /// Esc during recording. Fires synchronously inside the tap callback, so it only does the
-    /// cheap parts here and pushes the mic teardown into a task. No notification, no history
-    /// refresh — the take never existed.
+    /// cheap parts here. Clear the press before its release can queue an ordinary paste.
     private func cancelDictation() {
         shortcutMonitor?.isEscapeArmed = false
         overlay.hide()
         levelMeter.reset()
         guard let coordinator, coordinator.state == .recording else { return }
+        hotkeyInterpreter?.reset()
         playSound(.cancel)
-        Task { await coordinator.cancel() }
+        let destination = keepCancelled ? cancelledHistory : nil
+        Task {
+            // Share the resident local model, including in cloud dictation mode.
+            // No installed model means discard as before, never upload on Escape.
+            let local = destination == nil ? nil : pinMeetingEngine()
+            defer { if local != nil { unpinMeetingEngine() } }
+            await coordinator.cancel(recoverInto: destination, using: local)
+            cancelledDictations = destination?.records ?? cancelledDictations
+        }
     }
 
     // Model download + activation lives in AppState+Model.swift.

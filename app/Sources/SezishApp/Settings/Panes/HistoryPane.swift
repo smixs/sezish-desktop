@@ -9,6 +9,7 @@ import SezishCore
 struct HistoryPane: View {
     @Environment(AppState.self) private var appState
     @State private var query = ""
+    @State private var showCancelled = false
     @State private var player: NSSound?
     @State private var playing: UUID?
 
@@ -16,13 +17,19 @@ struct HistoryPane: View {
     private var locale: Locale { Locale(identifier: appState.language == .uz ? "uz" : "ru") }
 
     var body: some View {
-        let found = appState.dictations.filter { TextSearch.matches(query, in: [$0.text, $0.error ?? ""]) }
+        let records = showCancelled ? appState.cancelledDictations : appState.dictations
+        let found = records.filter { TextSearch.matches(query, in: [$0.text, $0.error ?? ""]) }
         let groups = DayGrouping.group(found, date: \.date)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SettingsPageTitle(title: appState.strings.paneHistory)
                 Spacer()
-                if let dir = AppState.historyDirectory {
+                if showCancelled || !appState.cancelledDictations.isEmpty {
+                    Toggle("\(s.cancelled) (\(appState.cancelledDictations.count))", isOn: $showCancelled)
+                        .toggleStyle(.button)
+                        .controlSize(.small)
+                }
+                if let dir = showCancelled ? AppState.historyDirectory?.appendingPathComponent("Cancelled") : AppState.historyDirectory {
                     Button(appState.strings.openFolder) { NSWorkspace.shared.activateFileViewerSelecting([dir]) }
                         .buttonStyle(.link)
                         .font(.system(size: 11))
@@ -33,7 +40,7 @@ struct HistoryPane: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if groups.isEmpty {
-                        Text(appState.dictations.isEmpty ? appState.strings.emptyYet : s.nothingFound)
+                        Text(records.isEmpty ? appState.strings.emptyYet : s.nothingFound)
                             .font(.system(size: 12))
                             .foregroundStyle(Brand.muted)
                             .padding(.top, 24)

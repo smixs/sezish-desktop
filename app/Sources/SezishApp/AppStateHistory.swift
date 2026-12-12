@@ -65,6 +65,11 @@ extension AppState {
 
     func deleteDictation(_ record: DictationRecord) {
         guard retryingDictation != record.id else { return }
+        if cancelledDictations.contains(where: { $0.id == record.id }) {
+            try? cancelledHistory?.remove(id: record.id)
+            cancelledDictations = cancelledHistory?.records ?? cancelledDictations
+            return
+        }
         try? history?.remove(id: record.id)
         refreshDictations()
     }

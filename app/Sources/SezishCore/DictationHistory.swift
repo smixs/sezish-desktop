@@ -42,6 +42,13 @@ public final class DictationHistory {
         return record
     }
 
+    /// Cancelled speech uses its own history with no audio and no retry.
+    func addRecoveredText(_ text: String, date: Date) throws {
+        let record = DictationRecord(date: date, text: text, engine: "local")
+        let next = (records + [record]).sorted { $0.date < $1.date }
+        try commit(next, changed: record)
+    }
+
     /// Replaces the transcript of a stored take, keeping its id, date and audio: after a
     /// retry it is the same take, only better known.
     public func update(id: UUID, text: String, engine: String?, error: String?) throws {

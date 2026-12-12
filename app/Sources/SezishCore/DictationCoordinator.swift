@@ -229,14 +229,22 @@ public final class DictationCoordinator {
         (error as? LocalizedError)?.errorDescription ?? Self.unknownFailureReason
     }
 
-    /// Esc pressed during recording: stop the mic and discard the take entirely — no
-    /// transcription, no insertion, no history entry. No-op unless recording.
-    public func cancel() async {
+    /// Tear down the live session before local recovery. A cancelled take never
+    /// enters the normal completion path, even if a cloud engine was selected.
+    public func cancel(recoverInto destination: DictationHistory? = nil,
+                       using local: (any Transcriber)? = nil) async {
         guard state == .recording else { return }
-        state = .processing // blocks begin()/end() re-entry across the await
-        defer { state = .idle }
-        _ = try? await mic.stop() // samples deliberately discarded
-        streamStart = nil // Esc must not wait out an opening that may never finish
+        state = .processing
+        let date = Date()
+        let samples = try? await mic.stop()
+        streamStart = nil
         await streaming?.cancelStream()
+        state = .idle
+        // The next take can start while local batch transcription finishes.
+        guard let destination, let local, let samples,
+              samples.count >= Self.minimumSamples, !SilenceGate.isNearSilent(samples),
+              let text = try? await local.transcribe(samples),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        try? destination.addRecoveredText(text, date: date)
     }
 }

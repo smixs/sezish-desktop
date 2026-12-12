@@ -9,6 +9,9 @@ struct SettingsStrings {
     let modeHold: String
     let modeToggle: String
     let advanced: String
+    let keepCancelled: String
+    let cancelledHint: String
+    let cancelled: String
     let quit: String
     let version: String
 
@@ -48,6 +51,9 @@ struct SettingsStrings {
         modeHold: "Удерживать",
         modeToggle: "Нажать",
         advanced: "Дополнительно",
+        keepCancelled: "Сохранять отменённые диктовки",
+        cancelledHint: "После Esc локальная модель сохранит только текст в истории.",
+        cancelled: "Отменённые",
         quit: "Выйти из sezish",
         version: "Версия",
         search: "Поиск",
@@ -82,6 +88,9 @@ struct SettingsStrings {
         modeHold: "Bosib turish",
         modeToggle: "Bosish",
         advanced: "Qoʼshimcha",
+        keepCancelled: "Bekor qilingan diktovkalarni saqlash",
+        cancelledHint: "Esc bosilsa, mahalliy model tarixga faqat matnni saqlaydi.",
+        cancelled: "Bekor qilingan",
         quit: "sezishdan chiqish",
         version: "Versiya",
         search: "Qidiruv",
