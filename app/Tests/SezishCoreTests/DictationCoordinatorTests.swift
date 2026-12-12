@@ -962,3 +962,31 @@ private let longEnough = voiced(8_000)
 private struct TranscribeFailure: LocalizedError {
     var errorDescription: String? { "сеть недоступна" }
 }
+
+extension DictationCoordinatorTests {
+    @Test func personalSpellingsWinInHistoryPasteRetryAndRecovery() async throws {
+        let (history, dir) = try tmpHistory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cancelled = try DictationHistory(directory: dir.appendingPathComponent("Cancelled"))
+        let url = dir.appendingPathComponent("words.json")
+        var words = try PersonalDictionary(contentsOf: url)
+        try words.save("CloudBee", aliases: ["клауд", "клауд би"], to: url)
+        let loaded = try PersonalDictionary(contentsOf: url)
+        let raw = "Клауд би, cloudbee, клауд! клаудный, my@cloudbee.io https://site/клауд"
+        let fixed = "CloudBee, CloudBee, CloudBee! клаудный, my@cloudbee.io https://site/клауд"
+        let inserter = MockInserter()
+        let engine = MockTranscriber(.success(raw))
+        let coord = DictationCoordinator(mic: MockMic(samples: longEnough), transcriber: engine,
+            engine: "local", inserter: inserter, history: history, dictionary: { loaded })
+        coord.begin(vocabulary: { WindowVocabulary("Klaud CLOUDBEE") })
+        await coord.end()
+        let record = try #require(history.records.first)
+        #expect(record.text == fixed)
+        #expect(try String(contentsOf: dir.appendingPathComponent("\(record.id).txt"), encoding: .utf8) == fixed)
+        #expect(await coord.retranscribe(record) == .done(fixed))
+        coord.begin()
+        await coord.cancel(recoverInto: cancelled, using: engine)
+        #expect(cancelled.records.first?.text == fixed)
+        #expect(inserter.inserted == [fixed])
+    }
+}
