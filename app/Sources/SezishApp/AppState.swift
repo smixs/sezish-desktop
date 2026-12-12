@@ -172,7 +172,10 @@ final class AppState {
     @ObservationIgnored private var hotkeyInterpreter: HotkeyModeInterpreter?
     @ObservationIgnored private var permissionPoll: Timer?
     /// The settings window's section, here so the menu's «Встречи…» can open it there.
-    var settingsPane: SettingsPane = .general
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+    static let seenVersionKey = "releaseNotesSeenVersion"
+    var settingsPane = SettingsPane.initial(version: AppState.version,
+        seen: UserDefaults.standard.string(forKey: AppState.seenVersionKey))
     static let dictionaryURL = URL.applicationSupportDirectory
         .appendingPathComponent("sezish/PersonalDictionary.json")
     // Keep a damaged or unreadable file untouched until it can be recovered.

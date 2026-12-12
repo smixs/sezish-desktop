@@ -92,6 +92,7 @@ private struct MenuBarLabel: View {
 private struct MenuContent: View {
     @Environment(AppState.self) private var appState
     @EnvironmentObject private var updater: UpdaterModel
+    @AppStorage(AppState.seenVersionKey) private var seenVersion = ""
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     }
@@ -307,6 +308,17 @@ private struct MenuContent: View {
                 appState.settingsPane = .general
                 NSApp.activate(ignoringOtherApps: true)
             })
+
+            if seenVersion != appVersion {
+                Button {
+                    appState.settingsPane = .news
+                    NotificationCenter.default.post(name: .sezishShowSettings, object: nil)
+                } label: {
+                    Label(appState.strings.newsTitle + " · " + appVersion, systemImage: "sparkles")
+                        .foregroundStyle(Brand.accent)
+                }
+                .buttonStyle(BrandRowButtonStyle())
+            }
 
             Button {
                 updater.checkForUpdates()

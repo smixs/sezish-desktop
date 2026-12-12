@@ -144,6 +144,7 @@ sparkle-keys: build
 appcast:
 	@mkdir -p $(UPDATES_DIR)
 	@cp build/sezish-app.zip "$(UPDATES_DIR)/sezish-$(VERSION).zip"
+	@if [ -f "ReleaseNotes/$(VERSION).html" ]; then cp "ReleaseNotes/$(VERSION).html" "$(UPDATES_DIR)/sezish-$(VERSION).html"; fi
 	$(SPARKLE_BIN)/generate_appcast "$(UPDATES_DIR)" --download-url-prefix https://dl.sezi.sh/ --link https://sezi.sh
 
 # Publishes to dl.sezi.sh. Additive on purpose (no --delete): older archives must

@@ -213,6 +213,7 @@ struct Strings {
 
     // Settings: history
     /// Pane title in the settings sidebar.
+    let newsTitle: String
     let dictionaryTitle: String
     let paneHistory: String
     let historyMeetings: String
@@ -416,6 +417,7 @@ extension Strings {
         notifStoppedByCeiling: "Запись остановлена: достигнут предел %@.",
         notifCeilingHours: "%d ч",
         notifCeilingMinutes: "%d мин",
+        newsTitle: "Что нового",
         dictionaryTitle: "Мой словарь",
         paneHistory: "История",
         historyMeetings: "Встречи",
@@ -590,6 +592,7 @@ extension Strings {
         notifStoppedByCeiling: "Yozuv toʼxtatildi: %@ chegarasiga yetdi.",
         notifCeilingHours: "%d soat",
         notifCeilingMinutes: "%d daqiqa",
+        newsTitle: "Yangiliklar",
         dictionaryTitle: "Lugʼatim",
         paneHistory: "Tarix",
         historyMeetings: "Uchrashuvlar",
