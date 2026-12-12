@@ -42,6 +42,20 @@ import SezishCore
 
     // MARK: - Esc cancel
 
+    @Test func escapeIgnoresOnlyTheHeldDictationModifiers() {
+        let monitor = ShortcutMonitor(shortcut: .key(keyCode: 49, flags: Shortcut.optionFlag))
+        var cancels = 0
+        monitor.onEscapeCancel = { cancels += 1 }
+        monitor.isEscapeArmed = true
+        #expect(!monitor.handleKeyDown(keyCode: 53, flagsRaw: Shortcut.optionFlag))
+        #expect(monitor.handleKeyDown(keyCode: 49, flagsRaw: Shortcut.optionFlag))
+        #expect(!monitor.handleKeyDown(keyCode: 53, flagsRaw: Shortcut.optionFlag | Shortcut.commandFlag))
+        #expect(monitor.handleKeyDown(keyCode: 53, flagsRaw: Shortcut.optionFlag))
+        #expect(monitor.handleKeyUp(keyCode: 53))
+        #expect(cancels == 1)
+    }
+
+
     @Test func armedEscapeSwallowsDownAndUpAndFiresCallbackOnce() {
         let monitor = ShortcutMonitor(shortcut: .defaultShortcut)
         var cancels = 0
