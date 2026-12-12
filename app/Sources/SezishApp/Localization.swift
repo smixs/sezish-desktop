@@ -213,6 +213,7 @@ struct Strings {
 
     // Settings: history
     /// Pane title in the settings sidebar.
+    let dictionaryTitle: String
     let paneHistory: String
     let historyMeetings: String
     /// Reveals a document in Finder; the audio has its own, longer label.
@@ -415,6 +416,7 @@ extension Strings {
         notifStoppedByCeiling: "Запись остановлена: достигнут предел %@.",
         notifCeilingHours: "%d ч",
         notifCeilingMinutes: "%d мин",
+        dictionaryTitle: "Мой словарь",
         paneHistory: "История",
         historyMeetings: "Встречи",
         revealFile: "Показать",
@@ -588,6 +590,7 @@ extension Strings {
         notifStoppedByCeiling: "Yozuv toʼxtatildi: %@ chegarasiga yetdi.",
         notifCeilingHours: "%d soat",
         notifCeilingMinutes: "%d daqiqa",
+        dictionaryTitle: "Lugʼatim",
         paneHistory: "Tarix",
         historyMeetings: "Uchrashuvlar",
         revealFile: "Koʼrsatish",

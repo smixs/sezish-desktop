@@ -82,6 +82,7 @@ struct SettingsRootView: View {
     @ViewBuilder private var detail: some View {
         switch appState.settingsPane {
         case .general: GeneralPane()
+        case .dictionary: DictionaryPane()
         case .history: HistoryPane()
         case .meetings: MeetingsPane()
         }
@@ -92,6 +93,7 @@ struct SettingsRootView: View {
 /// first to last, so the sidebar reads as the brand ramp laid on its side.
 enum SettingsPane: CaseIterable, Identifiable {
     case general
+    case dictionary
     case history
     case meetings
 
@@ -100,6 +102,7 @@ enum SettingsPane: CaseIterable, Identifiable {
     func title(_ strings: Strings) -> String {
         switch self {
         case .general: strings.general
+        case .dictionary: strings.dictionaryTitle
         case .history: strings.paneHistory
         case .meetings: strings.historyMeetings
         }
@@ -108,6 +111,7 @@ enum SettingsPane: CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .dictionary: "character.book.closed"
         case .history: "clock.arrow.circlepath"
         case .meetings: "person.2"
         }
@@ -116,6 +120,7 @@ enum SettingsPane: CaseIterable, Identifiable {
     var tileColor: Color {
         switch self {
         case .general: Color(hex: 0xFFA700)
+        case .dictionary: Color(hex: 0xFF6800)
         case .history: Color(hex: 0xFF3600)
         case .meetings: Color(hex: 0xFF0087)
         }

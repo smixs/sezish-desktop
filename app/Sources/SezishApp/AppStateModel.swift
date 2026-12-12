@@ -144,7 +144,8 @@ extension AppState {
             transcriber: transcriber,
             engine: engineTag(mode: mode),
             inserter: PasteInserter(),
-            history: history
+            history: history,
+            dictionary: { [weak self] in self?.personalDictionary ?? PersonalDictionary() }
         )
         // ONNX session init for local, TLS + Live session for gemini — paid up front so
         // the first take does not.

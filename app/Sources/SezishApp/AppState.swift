@@ -173,6 +173,10 @@ final class AppState {
     @ObservationIgnored private var permissionPoll: Timer?
     /// The settings window's section, here so the menu's «Встречи…» can open it there.
     var settingsPane: SettingsPane = .general
+    static let dictionaryURL = URL.applicationSupportDirectory
+        .appendingPathComponent("sezish/PersonalDictionary.json")
+    // Keep a damaged or unreadable file untouched until it can be recovered.
+    var personalDictionary = try? PersonalDictionary(contentsOf: AppState.dictionaryURL)
     /// The first-run tour; fed by the permission poll while it is open.
     @ObservationIgnored let onboardingWindow = OnboardingWindow()
 

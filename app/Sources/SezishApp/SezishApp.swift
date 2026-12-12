@@ -268,6 +268,18 @@ private struct MenuContent: View {
 
             BrandDivider().padding(.vertical, 4)
 
+            Button {
+                appState.settingsPane = .dictionary
+                NotificationCenter.default.post(name: .sezishShowSettings, object: nil)
+            } label: {
+                Label {
+                    Text(appState.strings.dictionaryTitle).foregroundStyle(Brand.text)
+                } icon: {
+                    Image(systemName: "character.book.closed").foregroundStyle(Brand.muted)
+                }
+            }
+            .buttonStyle(BrandRowButtonStyle())
+
             SettingsLink {
                 Label {
                     Text(SettingsStrings.forLanguage(appState.language).meetingsItem)
