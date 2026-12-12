@@ -388,6 +388,32 @@ private let longEnough = voiced(8_000)
 
     // MARK: - Esc cancel
 
+    @Test func windowTermsAffectOnlyTheCurrentPasteAndItsStoredText() async throws {
+        let (history, dir) = try tmpHistory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let raw = "Открой сезиш, мадженто и рейкаст. Ничего лишнего!"
+        let fixed = "Открой Sezish, Majento и Raycast. Ничего лишнего!"
+        let inserter = MockInserter()
+        let coord = DictationCoordinator(mic: MockMic(samples: longEnough),
+            transcriber: MockTranscriber(.success(raw)), engine: "local", inserter: inserter, history: history)
+        coord.begin(vocabulary: { WindowVocabulary("Sezish – Majento / Raycast") })
+        await coord.end()
+        coord.begin()
+        await coord.end()
+        #expect(inserter.inserted == [fixed, raw])
+        #expect(history.records.map(\.text) == [fixed, raw])
+        let first = try #require(history.records.first)
+        #expect(try String(contentsOf: dir.appendingPathComponent("\(first.id).txt"), encoding: .utf8) == fixed)
+    }
+
+    @Test func windowTermsDoNotRewriteOrdinaryWordsOrAddresses() {
+        let vocabulary = WindowVocabulary("AimaSters Oʻzbekiston Sezish Search Settings Редактировать")
+        #expect(vocabulary.apply(to: "aimasters, o'zbekiston!") == "AimaSters, Oʻzbekiston!")
+        let raw = "search settings редактировать сезон сезишка. me@sezish.com https://sezish.uz/foo /sezish/file"
+        #expect(vocabulary.apply(to: raw) == raw)
+        #expect(WindowVocabulary("Jasur Джасур").apply(to: "жасур") == "жасур")
+    }
+
     @Test func cancellationRecoversOnlyLocalWordsOutsideRegularHistory() async throws {
         let (history, dir) = try tmpHistory()
         defer { try? FileManager.default.removeItem(at: dir) }
