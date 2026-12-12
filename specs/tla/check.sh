@@ -1,5 +1,5 @@
 #!/bin/sh
-# Конфиги моделей (Onboarding, MeetingTitle, LocalEngine, WinOnboarding, DictationFiles) под TLC с ожиданием по каждому: none или имя нарушенного свойства.
+# Конфиги моделей (Onboarding, MeetingTitle, LocalEngine, WinOnboarding, DictationFiles, DictationContext) под TLC с ожиданием по каждому: none или имя нарушенного свойства.
 # Любой сбой tlc или несовпадение ожидания — ненулевой выход.
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -25,6 +25,9 @@ check() { # config expected
     failed=$((failed+1))
   fi
 }
+check DictationContext-none none
+check DictationContext-stale OnlyOwnWindow
+check DictationContext-paste NoCancelledPaste
 check DictationFiles-safety none
 check DictationFiles-nobackfill TextMatches
 check DictationFiles-premature AudioSafe
