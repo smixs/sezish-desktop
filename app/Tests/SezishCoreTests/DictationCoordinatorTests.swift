@@ -406,6 +406,13 @@ private let longEnough = voiced(8_000)
         #expect(try String(contentsOf: dir.appendingPathComponent("\(first.id).txt"), encoding: .utf8) == fixed)
     }
 
+    @Test func windowTermsRecognizeProjectNamesWithoutChangingUnrelatedLatinSpelling() {
+        let names = WindowVocabulary("sezish-desktop — API, Raycast Majento")
+        #expect(names.apply(to: "открой сезиш и api") == "открой sezish и API")
+        #expect(names.apply(to: "Reykast") == "Reykast")
+        #expect(names.apply(to: "посмотри проект:сезиш") == "посмотри проект:sezish")
+    }
+
     @Test func windowTermsDoNotRewriteOrdinaryWordsOrAddresses() {
         let vocabulary = WindowVocabulary("AimaSters Oʻzbekiston Sezish Search Settings Редактировать")
         #expect(vocabulary.apply(to: "aimasters, o'zbekiston!") == "AimaSters, Oʻzbekiston!")
