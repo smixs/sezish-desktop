@@ -26,20 +26,77 @@ private func tmpDir() -> URL {
         #expect(FileManager.default.fileExists(atPath: wav.path))
     }
 
-    @Test func fifoEvictsOldestAndDeletesWavFromDisk() throws {
+    @Test func keepsCurrentAndTenPreviousPairsOnDisk() throws {
         let dir = tmpDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let history = try DictationHistory(directory: dir)
         var first: DictationRecord?
-        for i in 0..<11 {
+        for i in 0..<12 {
             let r = try history.add(text: "rec\(i)", samples16k: [Float(i) * 0.01, 0.0])
             if i == 0 { first = r }
         }
-        #expect(history.records.count == 10)
+        #expect(history.records.count == 11)
         #expect(history.records.first?.text == "rec1")
-        #expect(history.records.last?.text == "rec10")
+        #expect(history.records.last?.text == "rec11")
         let evictedWav = try #require(first?.audioURL)
         #expect(!FileManager.default.fileExists(atPath: evictedWav.path))
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(files.filter { $0.hasSuffix(".txt") }.count == 11)
+        for record in history.records {
+            let wav = try #require(record.audioURL)
+            #expect(FileManager.default.fileExists(atPath: wav.path))
+            let txt = wav.deletingPathExtension().appendingPathExtension("txt")
+            #expect(try String(contentsOf: txt, encoding: .utf8) == record.text)
+        }
+    }
+
+    @Test func backfillsLegacyHistoryWithoutChangingIndexOrCreatingEmptyFiles() throws {
+        let dir = tmpDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let rec = DictationRecord(text: "O‘zbekcha\nПривет 👋")
+        let failed = DictationRecord(text: "", error: "offline")
+        let index = dir.appendingPathComponent("index.json")
+        let bytes = try JSONEncoder().encode([rec, failed])
+        try bytes.write(to: index)
+        let history = try DictationHistory(directory: dir)
+        #expect(history.records.count == 2)
+        #expect(try Data(contentsOf: index) == bytes)
+        let txt = dir.appendingPathComponent("\(rec.id).txt")
+        #expect(try String(contentsOf: txt, encoding: .utf8) == rec.text)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(failed.id).txt").path))
+    }
+
+    @Test func retryWritesAndReplacesTranscriptThenRemovalDeletesIt() throws {
+        let dir = tmpDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = try DictationHistory(directory: dir)
+        let failed = try history.add(text: "", samples16k: [0.2], error: "offline")
+        let txt = dir.appendingPathComponent("\(failed.id).txt")
+        #expect(!FileManager.default.fileExists(atPath: txt.path))
+        for text in ["первая", "вторая\nстрока"] {
+            try history.update(id: failed.id, text: text, engine: nil, error: nil)
+            #expect(try String(contentsOf: txt, encoding: .utf8) == text)
+        }
+        try history.remove(id: failed.id)
+        #expect(!FileManager.default.fileExists(atPath: txt.path))
+    }
+
+    @Test func indexWriteFailureDoesNotDestroyPreviousTake() throws {
+        let dir = tmpDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let history = try DictationHistory(directory: dir, maxCount: 1)
+        let old = try history.add(text: "old", samples16k: [0.1])
+        let index = dir.appendingPathComponent("index.json")
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) {
+            try history.add(text: "new", samples16k: [0.1])
+        }
+        #expect(history.records == [old])
+        let wav = try #require(old.audioURL)
+        #expect(FileManager.default.fileExists(atPath: wav.path))
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(old.id).txt").path))
     }
 
     @Test func persistenceReloadsFromDisk() throws {
@@ -242,7 +299,7 @@ private func tmpDir() -> URL {
     @Test func evictionSkipsRecordsWithoutText() throws {
         let dir = tmpDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let history = try DictationHistory(directory: dir)
+        let history = try DictationHistory(directory: dir, maxCount: 10)
         var failed: [DictationRecord] = []
         for i in 0..<2 {
             failed.append(try history.add(text: "", samples16k: [Float(i) * 0.01, 0.0], error: "boom"))
@@ -265,7 +322,7 @@ private func tmpDir() -> URL {
     @Test func updateDoesNotEvictTheUpdatedRecord() throws {
         let dir = tmpDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let history = try DictationHistory(directory: dir)
+        let history = try DictationHistory(directory: dir, maxCount: 10)
         let failed = try history.add(text: "", samples16k: [0.1, 0.2], error: "boom")
         for i in 0..<10 {
             try history.add(text: "rec\(i)", samples16k: [Float(i) * 0.01, 0.0])
