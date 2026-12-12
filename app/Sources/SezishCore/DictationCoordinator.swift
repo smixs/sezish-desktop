@@ -67,11 +67,13 @@ public final class DictationCoordinator {
     private let engine: String
     private let inserter: TextInserter
     private let history: DictationHistory
+    private let dictionary: () -> PersonalDictionary
     private var windowTerms: Task<WindowVocabulary, Never>?
 
     public init(
         mic: MicCapture, transcriber: Transcriber, engine: String,
-        inserter: TextInserter, history: DictationHistory
+        inserter: TextInserter, history: DictationHistory,
+        dictionary: @escaping () -> PersonalDictionary = { PersonalDictionary() }
     ) {
         self.mic = mic
         self.transcriber = transcriber
@@ -79,6 +81,7 @@ public final class DictationCoordinator {
         self.engine = engine
         self.inserter = inserter
         self.history = history
+        self.dictionary = dictionary
     }
 
     /// Hotkey pressed. Only starts from Idle, so repeats during Recording/Processing are ignored.
@@ -155,7 +158,8 @@ public final class DictationCoordinator {
                 text: "", samples16k: samples, engine: engine, error: Self.reason(for: error))
             return .noText
         }
-        let text = await terms?.value.apply(to: recognized) ?? recognized
+        let window = await terms?.value
+        let text = dictionary().apply(to: recognized, window: window)
         guard !text.isEmpty else {
             _ = try? history.add(
                 text: "", samples16k: samples, engine: engine, error: Self.emptyTranscriptReason)
@@ -182,7 +186,8 @@ public final class DictationCoordinator {
         let text: String
         do {
             let samples = try history.samples(of: record)
-            text = try await transcriber.transcribe(samples)
+            let raw = try await transcriber.transcribe(samples)
+            text = dictionary().apply(to: raw)
         } catch {
             return failedRetry(record, reason: Self.reason(for: error))
         }
@@ -255,6 +260,6 @@ public final class DictationCoordinator {
               samples.count >= Self.minimumSamples, !SilenceGate.isNearSilent(samples),
               let text = try? await local.transcribe(samples),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        try? destination.addRecoveredText(text, date: date)
+        try? destination.addRecoveredText(dictionary().apply(to: text), date: date)
     }
 }
