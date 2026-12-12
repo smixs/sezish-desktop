@@ -211,6 +211,9 @@ struct GeneralPane: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
+            SettingsRow(icon: "text.viewfinder", title: s.windowVocabulary, hint: s.windowHint) {
+                Toggle(s.windowVocabulary, isOn: $state.useWindowVocabulary).labelsHidden()
+            }
             SettingsRow(icon: "arrow.uturn.backward", title: s.keepCancelled, hint: s.cancelledHint) {
                 Toggle(s.keepCancelled, isOn: $state.keepCancelled).labelsHidden()
             }

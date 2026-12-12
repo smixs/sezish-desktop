@@ -39,6 +39,9 @@ final class AppState {
     var dictations: [DictationRecord] = []
     var cancelledDictations: [DictationRecord] = []
     @ObservationIgnored let cancelledHistory: DictationHistory?
+    var useWindowVocabulary = UserDefaults.standard.bool(forKey: "useWindowVocabulary") {
+        didSet { UserDefaults.standard.set(useWindowVocabulary, forKey: "useWindowVocabulary") }
+    }
     var keepCancelled = UserDefaults.standard.bool(forKey: "keepCancelled") {
         didSet { UserDefaults.standard.set(keepCancelled, forKey: "keepCancelled") }
     }
@@ -476,7 +479,7 @@ final class AppState {
             showNotice(.modelMissing)
             return
         }
-        coordinator.begin()
+        coordinator.begin(vocabulary: useWindowVocabulary ? WindowReader.capture() : nil)
         if coordinator.state == .recording {
             shortcutMonitor?.isEscapeArmed = true
             overlay.show(meter: levelMeter)

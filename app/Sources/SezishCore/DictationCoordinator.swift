@@ -67,6 +67,7 @@ public final class DictationCoordinator {
     private let engine: String
     private let inserter: TextInserter
     private let history: DictationHistory
+    private var windowTerms: Task<WindowVocabulary, Never>?
 
     public init(
         mic: MicCapture, transcriber: Transcriber, engine: String,
@@ -81,11 +82,12 @@ public final class DictationCoordinator {
     }
 
     /// Hotkey pressed. Only starts from Idle, so repeats during Recording/Processing are ignored.
-    public func begin() {
+    public func begin(vocabulary: (@Sendable () -> WindowVocabulary)? = nil) {
         guard state == .idle else { return }
         do {
             try mic.start()
             state = .recording
+            windowTerms = vocabulary.map { read in Task.detached(priority: .utility) { read() } }
             if let streaming {
                 // The session IS the warmup here: it has to be open for the app layer
                 // to feed samples into it while the user is still speaking.
@@ -110,7 +112,12 @@ public final class DictationCoordinator {
     public func end() async -> Outcome {
         guard state == .recording else { return .ignored }
         state = .processing
-        defer { state = .idle }
+        let terms = windowTerms
+        windowTerms = nil
+        defer {
+            terms?.cancel()
+            state = .idle
+        }
         let samples: [Float]
         do {
             samples = try await mic.stop()
@@ -132,14 +139,14 @@ public final class DictationCoordinator {
             await streaming?.cancelStream()
             return .ignored
         }
-        let text: String
+        let recognized: String
         do {
             if let streaming {
                 await streamStart?.value // the session must be open before it can be flushed
                 streamStart = nil
-                text = try await streaming.finishStream()
+                recognized = try await streaming.finishStream()
             } else {
-                text = try await transcriber.transcribe(samples)
+                recognized = try await transcriber.transcribe(samples)
             }
         } catch {
             // The take must never be lost: keep the audio, the engine and the reason,
@@ -148,6 +155,7 @@ public final class DictationCoordinator {
                 text: "", samples16k: samples, engine: engine, error: Self.reason(for: error))
             return .noText
         }
+        let text = await terms?.value.apply(to: recognized) ?? recognized
         guard !text.isEmpty else {
             _ = try? history.add(
                 text: "", samples16k: samples, engine: engine, error: Self.emptyTranscriptReason)
@@ -235,6 +243,8 @@ public final class DictationCoordinator {
                        using local: (any Transcriber)? = nil) async {
         guard state == .recording else { return }
         state = .processing
+        windowTerms?.cancel()
+        windowTerms = nil
         let date = Date()
         let samples = try? await mic.stop()
         streamStart = nil

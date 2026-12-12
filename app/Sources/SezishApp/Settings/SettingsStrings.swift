@@ -9,6 +9,8 @@ struct SettingsStrings {
     let modeHold: String
     let modeToggle: String
     let advanced: String
+    let windowVocabulary: String
+    let windowHint: String
     let keepCancelled: String
     let cancelledHint: String
     let cancelled: String
@@ -51,6 +53,8 @@ struct SettingsStrings {
         modeHold: "Удерживать",
         modeToggle: "Нажать",
         advanced: "Дополнительно",
+        windowVocabulary: "Имена из активного окна",
+        windowHint: "Уточнять написание по видимому тексту. Только на этом Mac.",
         keepCancelled: "Сохранять отменённые диктовки",
         cancelledHint: "После Esc локальная модель сохранит только текст в истории.",
         cancelled: "Отменённые",
@@ -88,6 +92,8 @@ struct SettingsStrings {
         modeHold: "Bosib turish",
         modeToggle: "Bosish",
         advanced: "Qoʼshimcha",
+        windowVocabulary: "Faol oynadagi nomlar",
+        windowHint: "Nomlar koʼrinib turgan matn boʼyicha faqat shu Macʼda tuzatiladi.",
         keepCancelled: "Bekor qilingan diktovkalarni saqlash",
         cancelledHint: "Esc bosilsa, mahalliy model tarixga faqat matnni saqlaydi.",
         cancelled: "Bekor qilingan",
