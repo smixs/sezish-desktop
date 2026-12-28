@@ -195,7 +195,7 @@ pub fn dictionary_path() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{PersonalDictionary, Problem};
+    use super::{Entry, PersonalDictionary, Problem};
     use std::fs;
     use std::path::PathBuf;
     use tempfile::TempDir;
@@ -328,5 +328,75 @@ mod tests {
         .unwrap();
         let words = PersonalDictionary::load(&path).unwrap();
         assert_eq!(words.apply("про свифт ю ай"), "про SwiftUI");
+    }
+
+    #[test]
+    fn a_variant_is_recognised_with_russian_case_endings() {
+        let words = with("SwiftUI", &["свифтуй", "свифт апп", "го"]);
+        assert_eq!(
+            words.apply("со свифт аппом"),
+            "со свифт аппом",
+            "short words take no endings"
+        );
+        let words = with("Bycon", &["байкон"]);
+        assert_eq!(
+            words.apply("Байкон, байкона, байкону, с Байконом, о байконе, байконы, байконов"),
+            "Bycon, Bycon, Bycon, с Bycon, о Bycon, Bycon, Bycon"
+        );
+        let text = "байконист байконский";
+        assert_eq!(words.apply(text), text);
+    }
+
+    #[test]
+    fn a_russian_spelling_keeps_the_ending() {
+        let words = with("Сезиш", &["сизиш"]);
+        assert_eq!(
+            words.apply("с сизишем и сизиша, сезишу"),
+            "с Сезишем и Сезиша, Сезишу"
+        );
+    }
+
+    #[test]
+    fn an_exact_variant_beats_an_ending() {
+        let (_dir, path) = file();
+        let mut words = PersonalDictionary::default();
+        words
+            .save("Alpha", &list(&["байкон"]), None, &path)
+            .unwrap();
+        words
+            .save("Beta", &list(&["байкона"]), None, &path)
+            .unwrap();
+        assert_eq!(words.apply("байкон байкона байкону"), "Alpha Beta Alpha");
+    }
+
+    /// The recogniser sometimes writes one word in two alphabets at once.
+    #[test]
+    fn a_word_in_mixed_alphabets_is_read_by_its_look() {
+        let words = with("Bycon", &["байкон", "байкан", "бай кон"]);
+        assert_eq!(
+            words.apply("установку B\u{430}y\u{43a}\u{43e}\u{43d}. С B\u{430}\u{439}\u{43a}\u{430}\u{43d}\u{43e}\u{43c} удобно, B\u{430}\u{439} кон"),
+            "установку Bycon. С Bycon удобно, Bycon"
+        );
+    }
+
+    #[test]
+    fn look_alikes_do_not_touch_words_in_one_alphabet() {
+        let words = with("Bar", &["барс", "сор"]);
+        let text = "варс cop Bapc IT-отдел MAк";
+        assert_eq!(words.apply(text), text);
+        let text = "https://a.b/б\u{430}pc б\u{430}pc.рф";
+        assert_eq!(words.apply(text), text);
+    }
+
+    #[test]
+    fn a_large_dictionary_still_builds() {
+        let entries = (0..1000)
+            .map(|n| Entry {
+                aliases: list(&[&format!("слово номер{n}к"), &format!("вариант{n}м")]),
+                word: format!("Word{n}"),
+            })
+            .collect();
+        let words = PersonalDictionary::from_entries(entries).unwrap();
+        assert_eq!(words.apply("это вариант999м"), "это Word999");
     }
 }
