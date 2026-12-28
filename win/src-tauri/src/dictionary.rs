@@ -560,4 +560,15 @@ mod tests {
         let words = PersonalDictionary::from_entries(entries).unwrap();
         assert_eq!(words.apply("это вариант199м"), "это Word199");
     }
+
+    #[test]
+    fn a_variant_of_several_words_is_found_with_a_hyphen() {
+        let words = with("DeWalt", &["де вольт"]);
+        assert_eq!(
+            words.apply("Де-вольт, с де-вольтом, \u{44}е-вольт"),
+            "DeWalt, с DeWalt, DeWalt"
+        );
+        let text = "де-вольт-ампер, де - вольт";
+        assert_eq!(words.apply(text), text);
+    }
 }
