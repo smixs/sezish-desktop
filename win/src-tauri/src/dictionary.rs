@@ -1,0 +1,293 @@
+//! Personal dictionary: the user's own spellings, applied to a finished transcript.
+//! Port of the Mac `PersonalDictionary.swift`; the file format is the same.
+
+use fancy_regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+use thiserror::Error;
+
+/// One spelling and the ways it is heard. Field order keeps the Mac's sorted keys.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct Entry {
+    pub aliases: Vec<String>,
+    pub word: String,
+}
+
+impl Entry {
+    pub fn id(&self) -> String {
+        self.word.to_lowercase()
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum Problem {
+    #[error("the word or its variant is already in the dictionary")]
+    Conflict,
+    #[error("a dictionary word is empty")]
+    Empty,
+    #[error("dictionary file: {0}")]
+    File(#[from] io::Error),
+    #[error("dictionary rules: {0}")]
+    Rules(#[from] Box<fancy_regex::Error>),
+}
+
+/// Runs one pass over the original transcript, so a replacement never triggers
+/// another rule.
+#[derive(Clone, Debug, Default)]
+pub struct PersonalDictionary {
+    entries: Vec<Entry>,
+    replacements: HashMap<String, String>,
+    pattern: Option<Regex>,
+}
+
+fn clean(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+impl PersonalDictionary {
+    /// A missing file is an empty dictionary; a damaged one is an error, and the
+    /// caller must leave it untouched until it can be recovered.
+    pub fn load(path: &Path) -> Result<Self, Problem> {
+        match fs::read(path) {
+            Ok(bytes) => {
+                Self::from_entries(serde_json::from_slice(&bytes).map_err(io::Error::from)?)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn from_entries(mut entries: Vec<Entry>) -> Result<Self, Problem> {
+        entries.sort_by_key(Entry::id);
+        let mut replacements: HashMap<String, String> = HashMap::new();
+        for entry in &entries {
+            for variant in std::iter::once(&entry.word).chain(&entry.aliases) {
+                let key = clean(variant).to_lowercase();
+                if key.is_empty() {
+                    return Err(Problem::Empty);
+                }
+                if replacements
+                    .get(&key)
+                    .is_some_and(|other| *other != entry.word)
+                {
+                    return Err(Problem::Conflict);
+                }
+                replacements.insert(key, entry.word.clone());
+            }
+        }
+        let pattern = rules(&replacements).map_err(Box::new)?;
+        Ok(Self {
+            entries,
+            replacements,
+            pattern,
+        })
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Adds a word, or edits the one with id `replacing`. Nothing changes, in memory
+    /// or on disk, unless the whole new dictionary is valid and written.
+    pub fn save(
+        &mut self,
+        word: &str,
+        aliases: &[String],
+        replacing: Option<&str>,
+        path: &Path,
+    ) -> Result<(), Problem> {
+        let word = clean(word);
+        let mut seen = HashSet::from([word.to_lowercase()]);
+        let aliases = aliases
+            .iter()
+            .map(|alias| clean(alias))
+            .filter(|alias| !alias.is_empty() && seen.insert(alias.to_lowercase()))
+            .collect();
+        let entry = Entry { aliases, word };
+        let mut entries = self.entries.clone();
+        entries.retain(|other| Some(other.id().as_str()) != replacing);
+        if entries.iter().any(|other| other.id() == entry.id()) {
+            return Err(Problem::Conflict);
+        }
+        entries.push(entry);
+        self.replace(entries, path)
+    }
+
+    pub fn remove(&mut self, id: &str, path: &Path) -> Result<(), Problem> {
+        let mut entries = self.entries.clone();
+        entries.retain(|entry| entry.id() != id);
+        self.replace(entries, path)
+    }
+
+    fn replace(&mut self, entries: Vec<Entry>, path: &Path) -> Result<(), Problem> {
+        let next = Self::from_entries(entries)?;
+        next.write(path)?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Through a sibling file: a crash mid-write must not cost the user their words.
+    fn write(&self, path: &Path) -> Result<(), io::Error> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let draft = path.with_extension("json.tmp");
+        fs::write(&draft, serde_json::to_vec_pretty(&self.entries)?)?;
+        fs::rename(&draft, path)
+    }
+
+    pub fn apply(&self, text: &str) -> String {
+        todo!("apply {} rules to {text}", self.replacements.len())
+    }
+}
+
+fn rules(_replacements: &HashMap<String, String>) -> Result<Option<Regex>, fancy_regex::Error> {
+    Ok(None)
+}
+
+pub fn dictionary_path() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_default()
+        .join("sezish")
+        .join("PersonalDictionary.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PersonalDictionary, Problem};
+    use std::fs;
+    use std::path::PathBuf;
+    use tempfile::TempDir;
+
+    fn file() -> (TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sezish").join("PersonalDictionary.json");
+        (dir, path)
+    }
+
+    fn list(aliases: &[&str]) -> Vec<String> {
+        aliases.iter().map(|alias| (*alias).to_owned()).collect()
+    }
+
+    fn with(word: &str, aliases: &[&str]) -> PersonalDictionary {
+        let (_dir, path) = file();
+        let mut words = PersonalDictionary::default();
+        words.save(word, &list(aliases), None, &path).unwrap();
+        words
+    }
+
+    /// The Mac's own test, line for line.
+    #[test]
+    fn editing_and_deleting_after_reopening_does_not_steal_another_spelling() {
+        let (_dir, path) = file();
+        let mut words = PersonalDictionary::load(&path).unwrap();
+        words
+            .save("Foo Bar", &list(&["фубар", "Фубар", "  "]), None, &path)
+            .unwrap();
+        words
+            .save("C++", &list(&["си плюс плюс"]), None, &path)
+            .unwrap();
+        assert!(matches!(
+            words.save("Foo", &list(&["ФУБАР"]), None, &path),
+            Err(Problem::Conflict)
+        ));
+        assert!(matches!(
+            words.save("foo BAR", &[], None, &path),
+            Err(Problem::Conflict)
+        ));
+        let mut words = PersonalDictionary::load(&path).unwrap();
+        let foo = words.entries().iter().find(|entry| entry.word == "Foo Bar");
+        assert_eq!(foo.unwrap().aliases, ["фубар"]);
+        words
+            .save("FooBar", &list(&["фу бар"]), Some("foo bar"), &path)
+            .unwrap();
+        assert_eq!(
+            words.apply("фубар Фу   бар си плюс плюс"),
+            "фубар FooBar C++"
+        );
+        words.remove("foobar", &path).unwrap();
+        let reopened = PersonalDictionary::load(&path).unwrap();
+        assert_eq!(reopened.apply("фу бар си плюс плюс"), "фу бар C++");
+    }
+
+    #[test]
+    fn a_heard_variant_becomes_the_word_in_any_case_and_next_to_punctuation() {
+        let words = with("SwiftUI", &["свифт ю ай", "свифтуй"]);
+        assert_eq!(
+            words.apply("Свифтуй, свифт ю ай. «СВИФТУЙ»? swiftui"),
+            "SwiftUI, SwiftUI. «SwiftUI»? SwiftUI"
+        );
+    }
+
+    #[test]
+    fn only_whole_words_change() {
+        let words = with("Go", &["го"]);
+        let text = "город много го-карт кого";
+        assert_eq!(words.apply(text), text);
+        assert_eq!(words.apply("пишу на го"), "пишу на Go");
+    }
+
+    #[test]
+    fn addresses_paths_and_domains_stay_as_dictated() {
+        let words = with("Foo", &["foo", "фу"]);
+        let text = r"https://a.b/foo me@foo.uz C:\foo\bar foo.com фу.рф";
+        assert_eq!(words.apply(text), text);
+    }
+
+    #[test]
+    fn one_pass_and_the_longest_variant_wins() {
+        let (_dir, path) = file();
+        let mut words = PersonalDictionary::default();
+        words.save("Beta", &list(&["альфа"]), None, &path).unwrap();
+        words
+            .save("Gamma", &list(&["альфа бета"]), None, &path)
+            .unwrap();
+        words.save("Delta", &list(&["бета"]), None, &path).unwrap();
+        assert_eq!(words.apply("альфа бета альфа бета"), "Gamma Gamma");
+        assert_eq!(words.apply("альфа и бета"), "Beta и Delta");
+    }
+
+    #[test]
+    fn an_empty_dictionary_returns_the_text_untouched() {
+        let text = "Обычный  текст.\n";
+        assert_eq!(PersonalDictionary::default().apply(text), text);
+    }
+
+    #[test]
+    fn an_empty_word_is_refused_and_nothing_is_written() {
+        let (_dir, path) = file();
+        let mut words = PersonalDictionary::default();
+        let refused = words.save("  ", &list(&["фу"]), None, &path);
+        assert!(matches!(refused, Err(Problem::Empty)));
+        assert!(!path.exists());
+        assert!(words.entries().is_empty());
+    }
+
+    #[test]
+    fn a_damaged_file_is_an_error_and_stays_as_it_was() {
+        let (_dir, path) = file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "[{\"word\":").unwrap();
+        assert!(matches!(
+            PersonalDictionary::load(&path),
+            Err(Problem::File(_))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[{\"word\":");
+    }
+
+    /// A dictionary can be carried over from the Mac as is.
+    #[test]
+    fn the_mac_file_opens() {
+        let (_dir, path) = file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "[\n  {\n    \"aliases\" : [\n      \"свифт ю ай\"\n    ],\n    \"word\" : \"SwiftUI\"\n  }\n]",
+        )
+        .unwrap();
+        let words = PersonalDictionary::load(&path).unwrap();
+        assert_eq!(words.apply("про свифт ю ай"), "про SwiftUI");
+    }
+}

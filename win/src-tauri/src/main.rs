@@ -9,6 +9,7 @@ use tray::{
 };
 
 mod controller;
+mod dictionary;
 mod dto;
 mod error;
 mod hotkey;
