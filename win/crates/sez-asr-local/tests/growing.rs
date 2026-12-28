@@ -19,8 +19,7 @@ fn audio(tokens: &[usize]) -> Vec<f32> {
     tokens
         .iter()
         .flat_map(|&token| {
-            (0..SAMPLES_PER_FRAME)
-                .map(move |i| if i % 2 == 0 { 0.1 } else { -0.1 } * token as f32)
+            (0..SAMPLES_PER_FRAME).map(move |i| if i % 2 == 0 { 0.1 } else { -0.1 } * token as f32)
         })
         .collect()
 }

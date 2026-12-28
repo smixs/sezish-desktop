@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// The on-device recognition models the user can pick between. Each one is a
-/// self-contained set of files: exactly one `.onnx` plus its token table.
+/// self-contained set of files.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AsrModel {
@@ -14,14 +14,26 @@ pub enum AsrModel {
     /// Russian and English with punctuation, casing and normalized numbers.
     #[serde(rename = "ru-en-punctuated")]
     RuEnPunctuated,
+    /// Russian and English with punctuation, the lightest one. A different engine.
+    #[serde(rename = "tinyasr-ru-en")]
+    TinyRuEn,
 }
 
 impl AsrModel {
+    /// Every model the user can pick, in the order the settings and the tray list them.
+    pub const ALL: [Self; 3] = [Self::Multilingual, Self::RuEnPunctuated, Self::TinyRuEn];
+
+    /// The model saved or sent as `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|model| model.as_str() == name)
+    }
+
     /// Stable identifier used in `settings.json`, the IPC and the log.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Multilingual => "multilingual",
             Self::RuEnPunctuated => "ru-en-punctuated",
+            Self::TinyRuEn => "tinyasr-ru-en",
         }
     }
 
@@ -54,6 +66,20 @@ impl AsrModel {
                     size: 2_007,
                 },
             ],
+            Self::TinyRuEn => vec![
+                ModelFile {
+                    name: "tinyasr-en-ru-uk.tzf".to_owned(),
+                    size: 38_257_705,
+                },
+                ModelFile {
+                    name: "tinyasr-vad.onnx".to_owned(),
+                    size: 2_204_103,
+                },
+                ModelFile {
+                    name: "tinyasr-lid.bin".to_owned(),
+                    size: 4_443_098,
+                },
+            ],
         }
     }
 
@@ -61,7 +87,7 @@ impl AsrModel {
     pub fn remote_base(self) -> &'static str {
         match self {
             Self::Multilingual => ModelStore::REMOTE_BASE,
-            Self::RuEnPunctuated => "https://dl.sezi.sh/models/",
+            Self::RuEnPunctuated | Self::TinyRuEn => "https://dl.sezi.sh/models/",
         }
     }
 
@@ -115,7 +141,7 @@ impl ModelStore {
         }
     }
 
-    /// Creates the store for one model. Both models live in the same directory:
+    /// Creates the store for one model. All models live in the same directory:
     /// their file names do not collide, so a downloaded bundle survives switching.
     pub fn for_model(model: AsrModel, root: Option<PathBuf>) -> Self {
         Self {
@@ -135,7 +161,7 @@ impl ModelStore {
         self.path_ending_with("vocab.txt")
     }
 
-    fn path_ending_with(&self, suffix: &str) -> Option<PathBuf> {
+    pub(crate) fn path_ending_with(&self, suffix: &str) -> Option<PathBuf> {
         self.files
             .iter()
             .find(|file| file.name.ends_with(suffix))

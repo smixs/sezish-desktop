@@ -1,0 +1,2 @@
+# Vendored code keeps its own formatting: `cargo fmt --all` in win/ reaches it as a path dependency.
+disable_all_formatting = true

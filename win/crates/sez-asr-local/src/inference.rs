@@ -1,4 +1,6 @@
-use crate::{chunker, stream::StreamTake, AsrModel, CtcDecoder, Vocab, VocabError};
+use crate::{
+    chunker, growing::LivePace, stream::StreamTake, AsrModel, CtcDecoder, OnText, Vocab, VocabError,
+};
 use ort::{session::Session, value::Tensor};
 use sez_core::{SezError, Transcriber};
 use std::{
@@ -17,7 +19,13 @@ const WARMUP_SAMPLES: usize = 8_000;
 
 /// Repacking the int8 weights into the engine's own layout costs ~300 MB for the life of
 /// the session and buys no speed here (measured on the Mac, same model and runtime).
-const SESSION_CONFIG: &[(&str, &str)] = &[("session.disable_prepacking", "1")];
+///
+/// Threads that sleep instead of spinning between steps: while the user speaks the model runs
+/// again and again, and the other apps need the processor too.
+const SESSION_CONFIG: &[(&str, &str)] = &[
+    ("session.disable_prepacking", "1"),
+    ("session.intra_op.allow_spinning", "0"),
+];
 
 fn session_builder() -> Result<ort::session::builder::SessionBuilder, ort::Error> {
     SESSION_CONFIG
@@ -31,7 +39,7 @@ fn session_builder() -> Result<ort::session::builder::SessionBuilder, ort::Error
 /// is thrown away. The stream and the recording are resampled separately, so their lengths
 /// differ by the filter delay and a partial block; 0.25 s covers that and nothing a listener
 /// would notice missing.
-const STREAM_COVERAGE_SLACK: usize = 4_000;
+pub(crate) const STREAM_COVERAGE_SLACK: usize = 4_000;
 
 /// Failures returned by the local transcription adapter.
 #[derive(Debug, Error)]
@@ -51,6 +59,9 @@ pub enum LocalTranscriberError {
     /// A previous panic poisoned the inference lock.
     #[error("local inference lock was poisoned")]
     LockPoisoned,
+    /// The light engine could not load its files or recognize the audio.
+    #[error("TinyASR: {0}")]
+    Tiny(String),
 }
 
 impl From<LocalTranscriberError> for SezError {
@@ -70,15 +81,31 @@ struct Inner {
     /// Filled by [`LocalTranscriber::feed`] from the capture thread, emptied by the drain.
     /// Appending is all that happens under this lock: waiting for inference there would stop
     /// the capture ring from being drained and cost the recording its samples.
-    inbox: Mutex<Vec<i16>>,
+    inbox: Mutex<Inbox>,
     /// The dictation being recorded right now. The lock is held for the whole drain, which is
     /// what keeps the chunks in the order they were spoken.
-    take: Mutex<StreamTake<LocalTranscriberError>>,
+    take: Mutex<Take>,
     /// One drain in flight at a time: samples arrive every few milliseconds, a chunk takes
     /// seconds, and a task per block would pile up behind the take lock.
     draining: AtomicBool,
     /// Chunks streamed in the current take, for the log line alone.
     streamed_chunks: AtomicUsize,
+    pace: Mutex<LivePace>,
+    on_text: Mutex<Option<OnText>>,
+}
+
+/// Samples on their way to the take they belong to. The number tells the drain that a new
+/// take began, so opening one does not wait for the model to finish with the previous.
+#[derive(Default)]
+struct Inbox {
+    take: u64,
+    samples: Vec<i16>,
+}
+
+/// The dictation being recorded, and its number in the [`Inbox`].
+struct Take {
+    number: u64,
+    stream: StreamTake<LocalTranscriberError>,
 }
 
 /// Two-stage ONNX Runtime local transcription adapter.
@@ -112,11 +139,16 @@ impl LocalTranscriber {
                     preprocessor,
                     acoustic_model,
                 }),
+                inbox: Mutex::default(),
+                take: Mutex::new(Take {
+                    number: 0,
+                    stream: StreamTake::new(&vocab),
+                }),
                 vocab,
-                inbox: Mutex::new(Vec::new()),
-                take: Mutex::new(StreamTake::new()),
                 draining: AtomicBool::new(false),
                 streamed_chunks: AtomicUsize::new(0),
+                pace: Mutex::default(),
+                on_text: Mutex::new(None),
             }),
             runtime,
         })
@@ -128,16 +160,39 @@ impl LocalTranscriber {
         if samples.is_empty() {
             return;
         }
-        lock(&self.inner.inbox).extend_from_slice(samples);
+        lock(&self.inner.inbox).samples.extend_from_slice(samples);
         self.schedule_drain();
+    }
+
+    /// Where the words go while the user is still speaking.
+    pub fn set_on_text(&self, on_text: OnText) {
+        *lock(&self.inner.on_text) = Some(on_text);
     }
 
     /// Opens a take. Whatever the previous one left is dropped here, so a dictation the user
     /// cancelled cannot leak its words into the next one.
     fn start_stream(&self) {
-        lock(&self.inner.inbox).clear();
-        lock(&self.inner.take).start();
-        self.inner.streamed_chunks.store(0, Ordering::Release);
+        let mut inbox = lock(&self.inner.inbox);
+        inbox.take += 1;
+        inbox.samples.clear();
+    }
+
+    /// Moves what the microphone delivered into the take, opening a new one when its number
+    /// changed. Returns how many samples were moved.
+    fn collect(&self, take: &mut Take) -> usize {
+        let (number, queued) = {
+            let mut inbox = lock(&self.inner.inbox);
+            (inbox.take, std::mem::take(&mut inbox.samples))
+        };
+        if number != take.number {
+            take.number = number;
+            take.stream.start();
+            self.inner.streamed_chunks.store(0, Ordering::Release);
+        }
+        if take.stream.is_open() {
+            take.stream.append(&waveform(&queued));
+        }
+        queued.len()
     }
 
     fn schedule_drain(&self) {
@@ -151,17 +206,13 @@ impl LocalTranscriber {
         });
     }
 
-    /// Transcribes every chunk the take has completed so far. The inbox is picked up again
-    /// after each pass, because a chunk takes seconds and the microphone keeps recording.
+    /// Transcribes every chunk the take has completed so far, then reads the one being
+    /// spoken. The inbox is picked up again after each pass, because a pass takes time and the
+    /// microphone keeps recording.
     fn drain_ready_chunks(&self) {
         let mut take = lock(&self.inner.take);
-        while take.is_open() {
-            let queued = std::mem::take(&mut *lock(&self.inner.inbox));
-            if queued.is_empty() {
-                return;
-            }
-            take.append(&waveform(&queued));
-            take.transcribe_ready(|chunk| {
+        while self.collect(&mut take) > 0 && take.stream.is_open() {
+            take.stream.transcribe_ready(|chunk| {
                 let started = Instant::now();
                 let result = self.run_locked(chunk);
                 let n = self.inner.streamed_chunks.fetch_add(1, Ordering::AcqRel) + 1;
@@ -172,6 +223,36 @@ impl LocalTranscriber {
                 ));
                 result
             });
+            self.read_live(&mut take);
+        }
+    }
+
+    fn read_live(&self, take: &mut Take) {
+        if lock(&self.inner.pace).is_off() {
+            return;
+        }
+        let mut heard = 0;
+        let started = Instant::now();
+        let live = take.stream.read_live(|chunk| {
+            heard += chunk.len();
+            self.run_locked(chunk)
+        });
+        let Some(live) = live else { return };
+        let mut pace = lock(&self.inner.pace);
+        pace.record(heard, started.elapsed());
+        if pace.is_off() {
+            crate::log(&format!(
+                "live reading off: {}ms for {}",
+                started.elapsed().as_millis(),
+                seconds(heard)
+            ));
+        }
+        drop(pace);
+        // A take the user has already replaced must not write into the new one's pill.
+        if lock(&self.inner.inbox).take == take.number {
+            if let Some(on_text) = lock(&self.inner.on_text).clone() {
+                on_text(live);
+            }
         }
     }
 
@@ -179,51 +260,52 @@ impl LocalTranscriber {
     /// it and the caller has to run the whole recording through the batch path.
     fn finish_stream(&self, recorded: usize) -> Result<Option<String>, LocalTranscriberError> {
         let mut take = lock(&self.inner.take);
-        if !take.is_open() {
+        self.collect(&mut take);
+        if !take.stream.is_open() {
             crate::log(&format!(
                 "stream fallback reason=not_open recorded={recorded}"
             ));
             return Ok(None);
         }
-        let queued = std::mem::take(&mut *lock(&self.inner.inbox));
-        take.append(&waveform(&queued));
 
         // The stream is only trusted when it saw the whole take. A microphone that was never
         // tapped, or one whose stream broke halfway, must not silently swallow the middle of a
         // dictation: the caller still has every sample and can transcribe them all.
-        let fed = take.fed();
+        let fed = take.stream.fed();
         if fed + STREAM_COVERAGE_SLACK < recorded {
-            take.discard();
+            take.stream.discard();
             crate::log(&format!(
                 "stream fallback reason=coverage fed={fed} recorded={recorded}"
             ));
             return Ok(None);
         }
 
+        let unread = take.stream.unread();
         let mut tail_samples = 0_usize;
         let mut infer = std::time::Duration::ZERO;
-        let text = take.finish(|chunk| {
+        let text = take.stream.finish(|chunk| {
             let started = Instant::now();
             let result = self.run_locked(chunk);
             infer += started.elapsed();
-            tail_samples = chunk.len();
+            tail_samples += chunk.len();
             result
         })?;
         crate::log(&format!(
-            "stream finish fed={fed} recorded={recorded} tail={} infer={}ms",
+            "stream finish fed={fed} recorded={recorded} unread={} read={} infer={}ms",
+            seconds(unread),
             seconds(tail_samples),
             infer.as_millis()
         ));
         Ok(Some(text))
     }
 
-    fn run_locked(&self, waveform: &[f32]) -> Result<String, LocalTranscriberError> {
+    fn run_locked(&self, waveform: &[f32]) -> Result<Vec<usize>, LocalTranscriberError> {
         let mut sessions = self
             .inner
             .sessions
             .lock()
             .map_err(|_| LocalTranscriberError::LockPoisoned)?;
-        Self::run(&mut sessions, &self.inner.vocab, waveform)
+        Self::best_path(&mut sessions, waveform)
     }
 
     /// Transcribes PCM16 mono 16 kHz samples through the local model pipeline.
@@ -252,7 +334,9 @@ impl LocalTranscriber {
         let mut chunks = 0_usize;
         for chunk in chunker::split(&waveform) {
             chunks += 1;
-            let text = Self::run(&mut sessions, &self.inner.vocab, &waveform[chunk])?;
+            let path = Self::best_path(&mut sessions, &waveform[chunk])?;
+            let vocab = &self.inner.vocab;
+            let text = CtcDecoder::decode_path(&path, &vocab.tokens, vocab.blank_id);
             if !text.is_empty() {
                 parts.push(text);
             }
@@ -265,12 +349,12 @@ impl LocalTranscriber {
         Ok(parts.join(" "))
     }
 
-    /// One pass through the ONNX pipeline. The caller guarantees the buffer fits the model.
-    fn run(
+    /// One pass through the ONNX pipeline: the best token of every 40 ms frame. The caller
+    /// guarantees the buffer fits the model.
+    fn best_path(
         sessions: &mut Sessions,
-        vocab: &Vocab,
         waveform: &[f32],
-    ) -> Result<String, LocalTranscriberError> {
+    ) -> Result<Vec<usize>, LocalTranscriberError> {
         let sample_count = waveform.len();
         let waveforms = Tensor::from_array(([1_usize, sample_count], waveform.to_vec()))?;
         let waveform_lengths = Tensor::from_array((
@@ -324,21 +408,20 @@ impl LocalTranscriber {
             )));
         }
 
-        let frames = flat[..required]
+        Ok(flat[..required]
             .chunks_exact(vocab_size)
-            .map(<[f32]>::to_vec)
-            .collect::<Vec<_>>();
-        Ok(CtcDecoder::decode(&frames, &vocab.tokens, vocab.blank_id))
+            .filter_map(CtcDecoder::argmax)
+            .collect())
     }
 }
 
 /// Sample count as seconds for the log, at the 16 kHz the pipeline runs at.
-fn seconds(samples: usize) -> String {
+pub(crate) fn seconds(samples: usize) -> String {
     format!("{:.1}s", samples as f64 / 16_000.0)
 }
 
 /// PCM16 as the model wants it, normalized to `[-1, 1]`.
-fn waveform(samples: &[i16]) -> Vec<f32> {
+pub(crate) fn waveform(samples: &[i16]) -> Vec<f32> {
     samples
         .iter()
         .map(|&sample| f32::from(sample) / 32_768.0)
@@ -347,7 +430,7 @@ fn waveform(samples: &[i16]) -> Vec<f32> {
 
 /// A panic inside inference poisons the take and inbox locks, but leaves plain buffers behind
 /// them: a dictation is worth more than the poison flag, so the guard is recovered.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

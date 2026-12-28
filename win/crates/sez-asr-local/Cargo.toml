@@ -10,12 +10,14 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 sez-core = { path = "../sez-core" }
 serde = { version = "1", features = ["derive"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["load-dynamic"], optional = true }
+tinyasr = { path = "../../../app/Vendor/tinyasr", optional = true }
 
 [dev-dependencies]
 httpmock = "0.8"
+serde_json = "1"
 tempfile = "3"
 
 [features]
-local-inference = ["dep:ort"]
+local-inference = ["dep:ort", "dep:tinyasr"]

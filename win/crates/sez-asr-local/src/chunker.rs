@@ -18,12 +18,12 @@ pub const SEARCH_WINDOW: usize = 10 * 16_000;
 /// Energy window whose middle becomes the cut. 200 ms is longer than the closure inside a word
 /// and shorter than the pause between sentences. Together with the 50 ms hop it means any
 /// silence of 250 ms or more has a window entirely inside it.
-const PROBE_WINDOW: usize = 3_200;
+pub(crate) const PROBE_WINDOW: usize = 3_200;
 const PROBE_HOP: usize = 800;
 
 /// Below this RMS the probe window counts as silence. Roughly -40 dBFS: quiet enough that no
 /// phoneme survives in it, loud enough to still be found in a noisy room.
-const SILENCE_RMS: f32 = 0.01;
+pub(crate) const SILENCE_RMS: f32 = 0.01;
 
 /// Consecutive ranges covering every sample exactly once, none longer than [`DEFAULT_LIMIT`].
 pub fn split(samples: &[f32]) -> Vec<Range<usize>> {
@@ -110,6 +110,11 @@ impl StreamCutter {
         Some(self.pending.drain(..cut).collect())
     }
 
+    /// The chunk being spoken: samples no boundary is certain for yet.
+    pub fn pending(&self) -> &[f32] {
+        &self.pending
+    }
+
     /// Everything left over once the recording is over. Never longer than the limit.
     pub fn take_rest(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.pending)
@@ -146,7 +151,7 @@ fn quietest_cut(samples: &[f32], from: usize, to: usize) -> Option<usize> {
     (level < SILENCE_RMS).then_some(cut)
 }
 
-fn rms(window: &[f32]) -> f32 {
+pub(crate) fn rms(window: &[f32]) -> f32 {
     if window.is_empty() {
         return f32::INFINITY;
     }

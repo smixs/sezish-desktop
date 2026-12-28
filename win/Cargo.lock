@@ -3646,9 +3646,11 @@ dependencies = [
  "ort",
  "reqwest 0.12.28",
  "serde",
+ "serde_json",
  "sez-core",
  "tempfile",
  "thiserror 2.0.19",
+ "tinyasr",
  "tokio",
 ]
 
@@ -4449,6 +4451,10 @@ dependencies = [
  "num-conv",
  "time-core",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

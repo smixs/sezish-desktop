@@ -79,28 +79,34 @@ impl CtcDecoder {
 
     /// Greedily decodes per-frame class scores.
     pub fn decode(frames: &[Vec<f32>], tokens: &[String], blank_id: usize) -> String {
+        let path: Vec<usize> = frames
+            .iter()
+            .filter_map(|frame| Self::argmax(frame))
+            .collect();
+        Self::decode_path(&path, tokens, blank_id)
+    }
+
+    /// The best token of one frame; ties keep the earliest, an empty frame has none.
+    pub fn argmax(frame: &[f32]) -> Option<usize> {
+        let mut best = None;
+        for (index, &value) in frame.iter().enumerate() {
+            if best.is_none_or(|(_, highest)| value > highest) {
+                best = Some((index, value));
+            }
+        }
+        best.map(|(index, _)| index)
+    }
+
+    /// Turns the best token of every frame into text.
+    pub fn decode_path(path: &[usize], tokens: &[String], blank_id: usize) -> String {
         let mut previous = None;
         let mut text = String::new();
-
-        for frame in frames {
-            let best = frame.first().map(|first| {
-                let mut best_index = 0;
-                let mut best_value = first;
-                for (index, value) in frame.iter().enumerate().skip(1) {
-                    if value > best_value {
-                        best_index = index;
-                        best_value = value;
-                    }
-                }
-                best_index
-            });
-            if best == previous {
+        for &best in path {
+            if previous.replace(best) == Some(best) || best == blank_id {
                 continue;
             }
-            previous = best;
-            if let Some(token) = best
-                .filter(|&index| index != blank_id)
-                .and_then(|index| tokens.get(index))
+            if let Some(token) = tokens
+                .get(best)
                 .filter(|token| token.as_str() != Self::UNKNOWN_TOKEN)
             {
                 text.push_str(&token.replace(Self::SPACE_MARKER, " "));

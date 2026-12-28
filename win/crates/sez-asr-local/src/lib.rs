@@ -4,9 +4,15 @@ pub mod chunker;
 mod ctc;
 mod downloader;
 #[cfg(feature = "local-inference")]
+mod engine;
+pub mod growing;
+#[cfg(feature = "local-inference")]
 mod inference;
+mod live_text;
 mod model_store;
 pub mod stream;
+#[cfg(feature = "local-inference")]
+pub mod tiny;
 
 /// Where crate diagnostics go. The app installs its own file log here; without it
 /// the timing lines are dropped, so nothing else in the crate depends on logging.
@@ -32,5 +38,11 @@ pub(crate) fn log(message: &str) {
 pub use ctc::{CtcDecoder, Vocab, VocabError};
 pub use downloader::{ModelDownloadError, ModelDownloader};
 #[cfg(feature = "local-inference")]
+pub use engine::LocalEngine;
+#[cfg(feature = "local-inference")]
 pub use inference::{LocalTranscriber, LocalTranscriberError};
+pub use live_text::LiveText;
 pub use model_store::{AsrModel, ModelFile, ModelStore};
+
+/// Receives the words of the dictation being recorded. Called from the engine's thread.
+pub type OnText = std::sync::Arc<dyn Fn(LiveText) + Send + Sync>;
