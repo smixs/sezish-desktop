@@ -491,12 +491,13 @@ mod tests {
             "со свифт аппом",
             "short words take no endings"
         );
-        let words = with("Bycon", &["байкон"]);
+        let words = with("DeWalt", &["девольт"]);
         assert_eq!(
-            words.apply("Байкон, байкона, байкону, с Байконом, о байконе, байконы, байконов"),
-            "Bycon, Bycon, Bycon, с Bycon, о Bycon, Bycon, Bycon"
+            words
+                .apply("Девольт, девольта, девольту, с Девольтом, о девольте, девольты, девольтов"),
+            "DeWalt, DeWalt, DeWalt, с DeWalt, о DeWalt, DeWalt, DeWalt"
         );
-        let text = "байконист байконский";
+        let text = "девольтист девольтовский";
         assert_eq!(words.apply(text), text);
     }
 
@@ -514,22 +515,24 @@ mod tests {
         let (_dir, path) = file();
         let mut words = PersonalDictionary::default();
         words
-            .save("Alpha", &list(&["байкон"]), None, &path)
+            .save("Alpha", &list(&["девольт"]), None, &path)
             .unwrap();
         words
-            .save("Beta", &list(&["байкона"]), None, &path)
+            .save("Beta", &list(&["девольта"]), None, &path)
             .unwrap();
-        assert_eq!(words.apply("байкон байкона байкону"), "Alpha Beta Alpha");
+        assert_eq!(words.apply("девольт девольта девольту"), "Alpha Beta Alpha");
     }
 
     /// The recogniser sometimes writes one word in two alphabets at once.
     #[test]
-    fn a_word_in_mixed_alphabets_is_read_by_its_look() {
-        let words = with("Bycon", &["байкон", "байкан", "бай кон"]);
+    fn a_word_in_mixed_alphabets_is_read_by_its_look_or_sound() {
+        let words = with("DeWalt", &["девольт", "де вольт"]);
         assert_eq!(
-            words.apply("установку B\u{430}y\u{43a}\u{43e}\u{43d}. С B\u{430}\u{439}\u{43a}\u{430}\u{43d}\u{43e}\u{43c} удобно, B\u{430}\u{439} кон"),
-            "установку Bycon. С Bycon удобно, Bycon"
+            words.apply("Д\u{65}вольт. С \u{44}евольтом удобно, \u{44}е вольт, дe\u{76}ольта"),
+            "DeWalt. С DeWalt удобно, DeWalt, DeWalt"
         );
+        let words = with("Photoshop", &["фотошоп"]);
+        assert_eq!(words.apply("в \u{46}отошопе"), "в Photoshop");
     }
 
     #[test]
