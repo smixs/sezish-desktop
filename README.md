@@ -38,7 +38,6 @@ Works offline with a model on your own computer. No account, no subscription.</p
 The circle on screen grows into a pill and shows your last words. Paler words may still change. Release the key and the text is pasted. On an Apple M4, six dictations of 9 to 19 seconds were ready 0.05 to 0.25 s after release.
 
 > [!NOTE]
-> Live text, the TinyASR model and the personal dictionary are in the source and arrive with the next Mac release. Live text and the dictionary already work in a [build from source](#build-from-source). The TinyASR model file will be published together with the release.
 
 ## What it does
 
@@ -46,8 +45,8 @@ The circle on screen grows into a pill and shows your last words. Paler words ma
 |---|:---:|:---:|
 | **Dictation into any app**: hold a key, speak, release | ✅ | ✅ |
 | **Offline recognition** with a model on your computer | ✅ | ✅ |
-| **Live text** in the pill while you speak | next release | – |
-| **Personal dictionary** for names and terms | next release | – |
+| **Live text** in the pill while you speak | ✅ | – |
+| **Personal dictionary** for names and terms | ✅ | – |
 | **Dictation history**, including takes that failed | ✅ | ✅ |
 | **Meeting recording**: system audio and microphone, split into "Me" and "Them" | ✅ | – |
 | **AI meeting summary** through your own Claude Code or Codex | ✅ | – |
@@ -62,7 +61,7 @@ The Mac app records Zoom, Google Meet, Telegram or anything else that plays soun
 |---|---|---|:---:|
 | Multilingual (default) | Uzbek, Russian, Kazakh, Kyrgyz | 225 MB | – |
 | Russian + English | Russian, English | 225 MB | ✅ |
-| [TinyASR](https://github.com/dkaraush/tinyasr) (next release) | Russian, English | 45 MB | ✅ |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | Russian, English | 45 MB | ✅ |
 
 ## Privacy
 
