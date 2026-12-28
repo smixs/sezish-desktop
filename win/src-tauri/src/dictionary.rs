@@ -280,7 +280,13 @@ impl PersonalDictionary {
 
     /// An exact variant first, then one with an ending. The ending stays only on a
     /// spelling that can carry it.
+    /// The words of a variant may also be heard joined by a hyphen.
     fn spelling(&self, found: &str) -> Option<String> {
+        self.exact_or_declined(found)
+            .or_else(|| self.exact_or_declined(&found.replace('-', " ")))
+    }
+
+    fn exact_or_declined(&self, found: &str) -> Option<String> {
         let (words, key) = if found.contains(MIXED) {
             (&self.looks, looks(&clean(&found.replace(MIXED, ""))))
         } else {
@@ -333,7 +339,7 @@ fn rules(replacements: &HashMap<String, String>) -> Result<Option<Regex>, Box<fa
                     }
                 })
                 .collect::<Vec<_>>()
-                .join(r"[ \t]+")
+                .join(r"(?:[ \t]+|-)")
         })
         .collect::<Vec<_>>()
         .join("|");
