@@ -75,6 +75,7 @@ bundle: build
 			install_name_tool -delete_rpath "$$path" "$(APP_BUNDLE)/Contents/MacOS/$(APP_NAME)" 2>/dev/null || true; \
 		done || true
 	@for bundle in .build/$(CONFIG)/*.bundle; do \
+		case "$$bundle" in *Tests.bundle) continue ;; esac; \
 		[ -d "$$bundle" ] && cp -R "$$bundle" "$(APP_BUNDLE)/Contents/Resources/" || true; \
 	done
 	@# SPUUpdater refuses to start on an unparseable SUPublicEDKey and shows a modal
