@@ -144,7 +144,7 @@ final class AppState {
     @ObservationIgnored var activeTranscriber: Transcriber?
     @ObservationIgnored var downloadTask: Task<Void, Never>?
 
-    @ObservationIgnored private let overlay = RecordingOverlay()
+    @ObservationIgnored let overlay = RecordingOverlay()
     @ObservationIgnored let meetingRecorder = MeetingRecorder()
     /// Live meeting transcription (local model, chunked); nil while no meeting runs.
     @ObservationIgnored var meetingTranscription: MeetingTranscriptionPipeline?

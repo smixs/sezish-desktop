@@ -251,6 +251,7 @@ private struct EngineScreen: View {
                     VStack(spacing: 0) {
                         modelRow(.multilingual, title: appState.strings.modelMultiTitle)
                         modelRow(.ruEnPunctuated, title: appState.strings.modelRuEnTitle)
+                        modelRow(.tinyRuEn, title: appState.strings.modelTinyTitle)
                     }
                     .padding(.leading, 44)
                     .padding(.bottom, 8)

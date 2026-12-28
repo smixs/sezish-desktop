@@ -2,13 +2,15 @@ import Foundation
 
 /// Samples arrive from the realtime audio thread and leave on an actor: the lock is the
 /// whole point, `feed` must never await.
-final class SampleBuffer: @unchecked Sendable {
+public final class SampleBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var samples: [Float] = []
 
-    func append(_ new: [Float]) { lock.withLock { samples.append(contentsOf: new) } }
+    public init() {}
 
-    func take(_ count: Int) -> [Float]? {
+    public func append(_ new: [Float]) { lock.withLock { samples.append(contentsOf: new) } }
+
+    public func take(_ count: Int) -> [Float]? {
         lock.withLock { () -> [Float]? in
             guard samples.count >= count else { return nil }
             let chunk = Array(samples.prefix(count))
@@ -17,7 +19,7 @@ final class SampleBuffer: @unchecked Sendable {
         }
     }
 
-    func takeAll() -> [Float] {
+    public func takeAll() -> [Float] {
         lock.withLock { () -> [Float] in
             let all = samples
             samples.removeAll(keepingCapacity: true)
@@ -25,5 +27,5 @@ final class SampleBuffer: @unchecked Sendable {
         }
     }
 
-    func reset() { lock.withLock { samples.removeAll(keepingCapacity: true) } }
+    public func reset() { lock.withLock { samples.removeAll(keepingCapacity: true) } }
 }

@@ -21,6 +21,9 @@ public extension Transcriber {
 public protocol StreamingTranscriber: Transcriber {
     /// Called on begin(): opens the session. Errors surface from finishStream().
     func startStream() async
+    /// The same, for an engine that can show words while the user speaks. `onText` may be
+    /// called from any thread, and late: the caller drops what its take no longer needs.
+    func startStream(onText: @escaping @Sendable (LiveText) -> Void) async
     /// Realtime audio thread, must not block. Samples fed before the session is
     /// open are buffered inside the implementation.
     func feed(_ samples16k: [Float])
@@ -28,6 +31,10 @@ public protocol StreamingTranscriber: Transcriber {
     func finishStream() async throws -> String
     /// Esc: drop the session, nothing returned.
     func cancelStream() async
+}
+
+public extension StreamingTranscriber {
+    func startStream(onText: @escaping @Sendable (LiveText) -> Void) async { await startStream() }
 }
 
 /// Microphone capture. Real impl (AVAudioEngine) arrives in stage 2.

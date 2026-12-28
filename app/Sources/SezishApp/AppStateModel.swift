@@ -1,6 +1,7 @@
 import Foundation
 import SezishAsr
 import SezishCore
+import SezishTinyAsr
 
 /// Model download and activation for `AppState`. Split out to keep the state file focused
 /// on the UI/hotkey wiring.
@@ -147,6 +148,7 @@ extension AppState {
             history: history,
             dictionary: { [weak self] in self?.personalDictionary ?? PersonalDictionary() }
         )
+        coordinator?.onLiveText = { [weak self] in self?.overlay.showLive($0) }
         // ONNX session init for local, TLS + Live session for gemini — paid up front so
         // the first take does not.
         if warmup, mode == .local || mode == .gemini {
@@ -207,8 +209,17 @@ extension AppState {
     /// A token table that fails to parse is surfaced through `modelPhase`.
     private func buildLocalTranscriber() -> Transcriber? {
         do {
-            let vocab = try Vocab(contentsOf: modelStore.localURL(for: localModel.vocabFile))
-            return GigaAmTranscriber(modelURL: modelStore.localURL(for: localModel.onnxFile), vocab: vocab)
+            switch localModel.runtime {
+            case .ctc(let weights, let vocab):
+                return GigaAmTranscriber(
+                    modelURL: modelStore.localURL(for: weights),
+                    vocab: try Vocab(contentsOf: modelStore.localURL(for: vocab)))
+            case .tinyAsr(let recognizer, let vad, let detector):
+                return TinyAsrTranscriber(
+                    recognizer: modelStore.localURL(for: recognizer),
+                    vad: modelStore.localURL(for: vad),
+                    detector: modelStore.localURL(for: detector))
+            }
         } catch {
             modelPhase = .failed(strings.modelLoadErrorPrefix + error.localizedDescription)
             return nil

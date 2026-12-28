@@ -31,6 +31,8 @@ struct Strings {
     let modelMultiSubtitle: String
     let modelRuEnTitle: String
     let modelRuEnSubtitle: String
+    let modelTinyTitle: String
+    let modelTinySubtitle: String
     let modelInactiveHint: String
     /// One verb for every delete button: a model, a stored take.
     let delete: String
@@ -292,6 +294,8 @@ extension Strings {
         modelMultiSubtitle: "Без знаков препинания. 225 МБ",
         modelRuEnTitle: "Русский и английский",
         modelRuEnSubtitle: "Знаки препинания и заглавные буквы. 225 МБ",
+        modelTinyTitle: "TinyASR: русский и английский",
+        modelTinySubtitle: "Самая лёгкая, со знаками препинания. 45 МБ",
         modelInactiveHint: "Скачана, не используется",
         delete: "Удалить",
         recognition: "Распознавание",
@@ -467,6 +471,8 @@ extension Strings {
         modelMultiSubtitle: "Tinish belgilarisiz. 225 MB",
         modelRuEnTitle: "Rus va ingliz",
         modelRuEnSubtitle: "Tinish belgilari va bosh harflar bilan. 225 MB",
+        modelTinyTitle: "TinyASR: rus va ingliz",
+        modelTinySubtitle: "Eng yengili, tinish belgilari bilan. 45 MB",
         modelInactiveHint: "Yuklab olingan, ishlatilmayapti",
         delete: "Oʼchirish",
         recognition: "Nutqni aniqlash",

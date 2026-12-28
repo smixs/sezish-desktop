@@ -93,7 +93,7 @@ enum AudioChunker {
 /// the cut reads nothing past itself, what comes out here is exactly what `AudioChunker.split`
 /// produces over the same recording once it is finished.
 struct StreamCutter {
-    private var pending: [Float] = []
+    private(set) var pending: [Float] = []
     private let limit: Int
     private let searchWindow: Int
 

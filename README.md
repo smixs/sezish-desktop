@@ -14,7 +14,7 @@
 
 *Sezish* means "perception" in Uzbek: from *sezmoq*, to sense or perceive.
 
-A closed-source commercial product, sold in Uzbekistan. This repository holds the desktop versions. It is private; builds are distributed from `dl.sezi.sh`, never from GitHub releases.
+This repository holds the desktop versions; builds are distributed from `dl.sezi.sh`. The source is open under Apache-2.0. The built macOS app links [tinyasr](https://github.com/dkaraush/tinyasr) and is distributed under [GPL-3.0-or-later](./app/LICENSE-GPL-3.0); see [third-party notices](./app/THIRD_PARTY_NOTICES.md).
 
 ## What it does
 

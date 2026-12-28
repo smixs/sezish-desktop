@@ -10,6 +10,18 @@ struct ReleaseNotesPane: View {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsPageTitle(title: state.strings.newsTitle + " · " + AppState.version)
                 SettingsCard {
+                    SettingsRow(icon: "text.bubble", title: uz ? "Matn gapirayotganda koʼrinadi" : "Текст виден, пока говоришь",
+                        hint: uz
+                            ? "Diktovka paytida doira kengayadi va oxirgi soʼzlarni koʼrsatadi. Barcha mahalliy modellarda ishlaydi."
+                            : "Во время диктовки круг растягивается и показывает последние слова. Работает со всеми локальными моделями.") { EmptyView() }
+                    SettingsRow(icon: "bolt", title: uz ? "TinyASR modeli" : "Модель TinyASR",
+                        hint: uz ? "Rus va ingliz tillari, tinish belgilari bilan, 45 MB."
+                            : "Русский и английский, со знаками препинания, 45 МБ.",
+                        divider: false) {
+                        Button(uz ? "Modelni tanlash" : "Выбрать модель") { state.settingsPane = .general }
+                    }
+                }
+                SettingsCard {
                     SettingsRow(icon: "character.book.closed", title: state.strings.dictionaryTitle,
                         hint: uz
                             ? "Ism yoki atamani qanday yozish kerakligini kiriting. Xato tanilgan variantlarni vergul bilan ajrating. Lugʼat faqat shu Macʼda saqlanadi."

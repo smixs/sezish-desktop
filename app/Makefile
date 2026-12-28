@@ -62,6 +62,7 @@ bundle: build
 		echo "Baked cloud credentials into Info.plist"; \
 	fi
 	@cp Resources/sezish.icns "$(APP_BUNDLE)/Contents/Resources/sezish.icns"
+	@cp THIRD_PARTY_NOTICES.md LICENSE-GPL-3.0 "$(APP_BUNDLE)/Contents/Resources/"
 	@printf 'APPL????' > "$(APP_BUNDLE)/Contents/PkgInfo"
 	@install_name_tool -add_rpath @executable_path/../Frameworks "$(APP_BUNDLE)/Contents/MacOS/$(APP_NAME)" 2>/dev/null || true
 	@# SwiftPM links the xcframework through an absolute rpath into .build; leaving it

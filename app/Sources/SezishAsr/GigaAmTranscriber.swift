@@ -53,6 +53,8 @@ public actor GigaAmTranscriber: StreamingTranscriber {
     /// reason so the user can run it again.
     private var streamFailure: Error?
     private var streaming = false
+    private var preview = LivePreview()
+    private var onText: (@Sendable (LiveText) -> Void)?
 
     /// The local engine failed silently until this existed: `.notice` and `.error` survive on
     /// disk, so `log show --predicate 'subsystem == "com.smixs.sezish"'` can say what happened.
@@ -105,8 +107,15 @@ public actor GigaAmTranscriber: StreamingTranscriber {
     /// the first tap can land before the take is marked open, and those samples are the
     /// beginning of the speech. Whatever the previous take left was taken by its own
     /// `finishStream` or dropped by its `cancelStream`.
-    public func startStream() async {
+    public func startStream() async { await startStream(onText: nil) }
+
+    public func startStream(onText: @escaping @Sendable (LiveText) -> Void) async {
+        await startStream(onText: Optional(onText))
+    }
+
+    private func startStream(onText: (@Sendable (LiveText) -> Void)?) async {
         resetTake()
+        self.onText = onText
         streaming = true
         try? await warmup()
     }
@@ -148,7 +157,8 @@ public actor GigaAmTranscriber: StreamingTranscriber {
     /// parts stay in the order they were spoken.
     private func transcribeReadyChunks() {
         guard streaming, streamFailure == nil else { return }
-        cutter.append(inbox.takeAll())
+        let new = inbox.takeAll()
+        cutter.append(new)
         while let chunk = cutter.nextChunk() {
             do {
                 let text = try run(chunk)
@@ -160,12 +170,26 @@ public actor GigaAmTranscriber: StreamingTranscriber {
                 return
             }
         }
+        showPreview(adding: new)
+    }
+
+    /// A preview that fails is skipped: it must never cost the user the take.
+    private func showPreview(adding new: [Float]) {
+        guard let onText else { return }
+        preview.append(new)
+        let clock = ContinuousClock()
+        let start = clock.now
+        guard let text = try? preview.update(read: { try run($0) }) else { return }
+        preview.tookSeconds((clock.now - start) / .seconds(1))
+        onText(text)
     }
 
     private func resetTake() {
         cutter = StreamCutter()
         streamParts = []
         streamFailure = nil
+        preview = LivePreview()
+        onText = nil
     }
 
     /// One pass through the ONNX pipeline. The caller guarantees the buffer fits the model.

@@ -211,6 +211,7 @@ struct RecognitionPane: View {
         switch model {
         case .multilingual: appState.strings.modelMultiTitle
         case .ruEnPunctuated: appState.strings.modelRuEnTitle
+        case .tinyRuEn: appState.strings.modelTinyTitle
         }
     }
 
@@ -218,6 +219,7 @@ struct RecognitionPane: View {
         switch model {
         case .multilingual: appState.strings.modelMultiSubtitle
         case .ruEnPunctuated: appState.strings.modelRuEnSubtitle
+        case .tinyRuEn: appState.strings.modelTinySubtitle
         }
     }
 

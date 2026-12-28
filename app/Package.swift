@@ -13,10 +13,8 @@ let package = Package(
         .library(name: "SezishAsr", targets: ["SezishAsr"]),
     ],
     dependencies: [
-        .package(
-            url: "https://github.com/microsoft/onnxruntime-swift-package-manager",
-            from: "1.20.0"
-        ),
+        // Vendored: Microsoft removed the repository. See the manifest inside.
+        .package(path: "Vendor/onnxruntime-swift-package-manager"),
         // Sparkle 2 ships as a binary artifact: the framework plus the CLI tools
         // (generate_keys / generate_appcast) the Makefile drives.
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.7.0"),
@@ -27,6 +25,7 @@ let package = Package(
             dependencies: [
                 "SezishCore",
                 "SezishAsr",
+                "SezishTinyAsr",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             resources: [
@@ -60,6 +59,24 @@ let package = Package(
                 // с локальной моделью не собирается вовсе.
                 .copy("Bundled"),
             ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        // GPL-3.0-or-later code is linked here and nowhere else: a target that depends on
+        // this one may only ship under the GPL. The iOS app uses SezishAsr and must not
+        // depend on it.
+        .binaryTarget(name: "CTinyAsr", path: "Vendor/CTinyAsr.xcframework"),
+        .target(
+            name: "SezishTinyAsr",
+            dependencies: ["SezishCore", "CTinyAsr"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .testTarget(
+            name: "SezishTinyAsrTests",
+            dependencies: ["SezishTinyAsr"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

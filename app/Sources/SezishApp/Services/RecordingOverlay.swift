@@ -27,11 +27,20 @@ final class RecordingOverlay {
     /// isn't torn down by the tail of the previous animation.
     private var generation = 0
     private var onNoticeClick: (() -> Void)?
+    /// The words on the pill, kept while the take is being transcribed.
+    private var live = LiveText()
+    /// The pill only grows during a take: a shorter reading must not make it jump back.
+    private var liveWidth: CGFloat = 0
+    /// Live words are taken only between `show` and the end of the recording.
+    private var isListening = false
 
     func show(meter: AudioLevelMeter) {
         let panel = ensurePanel(meter: meter)
         generation += 1
         onNoticeClick = nil
+        live = LiveText()
+        liveWidth = 0
+        isListening = true
         panel.ignoresMouseEvents = true
         hosting?.rootView = OverlayHUD(meter: meter, isActive: true, transcribeStart: nil)
 
@@ -50,14 +59,39 @@ final class RecordingOverlay {
         }
     }
 
+    /// The circle grows into a pill with the wave on the left and the last words on the
+    /// right, up to `liveMaxWidth`; then it stands still and the older words slide out.
+    func showLive(_ text: LiveText) {
+        guard isListening, !text.isEmpty, let panel, let hosting else { return }
+        live = text.tail(Self.liveCharacters)
+        let needed = Self.liveTextInset * 2 + Self.liveTextLead
+            + ceil(((live.stable + live.tentative) as NSString)
+                .size(withAttributes: [.font: Self.liveFont]).width)
+        let width = min(max(needed, liveWidth, Self.circleSize.width), Self.liveMaxWidth)
+        hosting.rootView = OverlayHUD(
+            meter: hosting.rootView.meter, isActive: true, transcribeStart: nil,
+            live: live, liveOverflows: needed > Self.liveMaxWidth)
+        guard width > liveWidth else { return }
+        liveWidth = width
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduceMotion ? 0 : 0.24
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(frame(width: width), display: true)
+        }
+    }
+
     /// Dictation ended, transcription started: the glyph gathers into the spinner.
     /// The panel itself doesn't move — hide() comes when the transcript lands.
     func beginTranscribing() {
+        isListening = false
         guard let panel, panel.isVisible, let hosting else { return }
         hosting.rootView = OverlayHUD(
             meter: hosting.rootView.meter,
             isActive: true,
-            transcribeStart: Date()
+            transcribeStart: Date(),
+            live: live,
+            liveOverflows: hosting.rootView.liveOverflows
         )
     }
 
@@ -66,6 +100,7 @@ final class RecordingOverlay {
     func showNotice(_ text: String, duration: TimeInterval, meter: AudioLevelMeter,
                     onClick: (() -> Void)?) {
         let panel = ensurePanel(meter: meter)
+        isListening = false
         generation += 1
         let expected = generation
         onNoticeClick = onClick
@@ -104,6 +139,7 @@ final class RecordingOverlay {
     }
 
     func hide() {
+        isListening = false
         guard let panel, panel.isVisible else { return }
         generation += 1
         let expected = generation
@@ -173,6 +209,16 @@ final class RecordingOverlay {
     fileprivate static let noticeSpacing: CGFloat = 7
     fileprivate static let noticePadding: CGFloat = 16
 
+    fileprivate static let liveFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+    private static let liveMaxWidth: CGFloat = 460
+    /// More than the widest pill can hold.
+    private static let liveCharacters = 120
+    /// The wave keeps the place it has in the circle: (44 - 22) / 2.
+    fileprivate static let liveTextInset: CGFloat = 11
+    /// The wave and the gap after it, plus the capsule's rounder right end.
+    fileprivate static let liveTextGap: CGFloat = 9
+    private static let liveTextLead: CGFloat = 22 + liveTextGap + 6
+
     /// The pill fits its text in one line, never narrower than the circle.
     private static func pillWidth(for text: String) -> CGFloat {
         let textWidth = ceil((text as NSString).size(withAttributes: [.font: noticeFont]).width)
@@ -199,6 +245,9 @@ private struct OverlayHUD: View {
     /// Non-nil while the HUD is a pill saying what went wrong.
     var notice: String?
     var onClick: (() -> Void)?
+    var live = LiveText()
+    /// The words no longer fit: the newest stay in view, the older ones fade out.
+    var liveOverflows = false
 
     var body: some View {
         ZStack {
@@ -217,9 +266,14 @@ private struct OverlayHUD: View {
                 .padding(.horizontal, RecordingOverlay.noticePadding)
                 .transition(.opacity.animation(.easeOut(duration: 0.18).delay(0.12)))
             } else {
-                SezishWaveView(meter: meter, isActive: isActive, transcribeStart: transcribeStart)
-                    .frame(width: 22, height: 28)
-                    .transition(.opacity.animation(.easeOut(duration: 0.12)))
+                HStack(spacing: live.isEmpty ? 0 : RecordingOverlay.liveTextGap) {
+                    SezishWaveView(meter: meter, isActive: isActive, transcribeStart: transcribeStart)
+                        .frame(width: 22, height: 28)
+                    if !live.isEmpty { liveLine }
+                }
+                .padding(.leading, RecordingOverlay.liveTextInset)
+                .padding(.trailing, live.isEmpty ? RecordingOverlay.liveTextInset : RecordingOverlay.liveTextInset + 6)
+                .transition(.opacity.animation(.easeOut(duration: 0.12)))
             }
         }
         // The capsule fills the panel: the panel's own frame animation is what
@@ -237,6 +291,25 @@ private struct OverlayHUD: View {
         .padding(RecordingOverlay.glowInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.colorScheme, .dark) // HUD is brand-dark, never follows the system
+    }
+
+    private var liveLine: some View {
+        Color.clear
+            .overlay(alignment: liveOverflows ? .trailing : .leading) {
+                (Text(live.stable).foregroundStyle(.white.opacity(0.94))
+                    + Text(live.tentative).foregroundStyle(.white.opacity(0.55)))
+                    .font(Font(RecordingOverlay.liveFont))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [liveOverflows ? .clear : .black, .black],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 28)
+                    Color.black
+                }
+            }
     }
 }
 

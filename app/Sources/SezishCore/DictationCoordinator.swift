@@ -61,6 +61,10 @@ public final class DictationCoordinator {
     /// `finishStream()` cannot overtake the opening; Esc and the drop paths forget it
     /// instead — waiting there would hang the take on a stuck connection.
     private var streamStart: Task<Void, Never>?
+    /// What the take has said so far, while it is being recorded.
+    public var onLiveText: ((LiveText) -> Void)?
+    /// Which take a live text belongs to: one from an earlier take must not show up in this one.
+    private var take = 0
     /// Which engine `transcriber` is — "cloud" or "local/<model>". Stamped onto every history
     /// record so a transcript can be attributed after the fact; the coordinator is rebuilt
     /// whenever the mode changes, so one value per instance is exact.
@@ -94,7 +98,16 @@ public final class DictationCoordinator {
             if let streaming {
                 // The session IS the warmup here: it has to be open for the app layer
                 // to feed samples into it while the user is still speaking.
-                streamStart = Task.detached { await streaming.startStream() }
+                take += 1
+                let take = take
+                streamStart = Task.detached { [weak self] in
+                    await streaming.startStream { text in
+                        // The main queue, not a Task: the texts must stay in order.
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated { self?.show(text, of: take) }
+                        }
+                    }
+                }
             } else {
                 // Pay transcriber startup (ONNX init / TLS + cloud container wake) while
                 // the user is speaking, so `end()` sees a warm path.
@@ -104,6 +117,11 @@ public final class DictationCoordinator {
         } catch {
             state = .idle
         }
+    }
+
+    private func show(_ text: LiveText, of take: Int) {
+        guard state == .recording, take == self.take else { return }
+        onLiveText?(text)
     }
 
     /// Hotkey released. Captures, transcribes, stores, then inserts. Always returns to Idle.
