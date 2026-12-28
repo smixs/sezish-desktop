@@ -43,8 +43,8 @@ The circle on screen grows into a pill and shows your last words. Paler words ma
 |---|:---:|:---:|
 | **Dictation into any app**: hold a key, speak, release | ✅ | ✅ |
 | **Offline recognition** with a model on your computer | ✅ | ✅ |
-| **Live text** in the pill while you speak | ✅ | – |
-| **Personal dictionary** for names and terms | ✅ | – |
+| **Live text** in the pill while you speak | ✅ | ✅ |
+| **Personal dictionary** for names and terms | ✅ | ✅ |
 | **Dictation history**, including takes that failed | ✅ | ✅ |
 | **Meeting recording**: system audio and microphone, split into "Me" and "Them" | ✅ | – |
 | **AI meeting summary** through your own Claude Code or Codex | ✅ | – |
@@ -102,6 +102,6 @@ Thanks to [@hole-maker](https://github.com/hole-maker) for the Windows personal 
 
 ## License
 
-The code is [Apache-2.0](./LICENSE). The built Mac app includes TinyASR and is distributed under [GPL-3.0-or-later](./app/LICENSE-GPL-3.0). Parts adapted from [Hex](https://github.com/anomalyco/hex) and other projects are listed in the [third-party notices](./app/THIRD_PARTY_NOTICES.md).
+The code is [Apache-2.0](./LICENSE). The built Mac and Windows apps include TinyASR and are distributed under [GPL-3.0-or-later](./app/LICENSE-GPL-3.0). Parts adapted from [Hex](https://github.com/anomalyco/hex) and other projects are listed in the third-party notices for [Mac](./app/THIRD_PARTY_NOTICES.md) and [Windows](./win/src-tauri/THIRD_PARTY_NOTICES.md).
 
 <p align="center"><sub>Made in Tashkent by <a href="https://majento.ai">Majento</a> and <a href="https://github.com/smixs">Serge Shima</a></sub></p>
