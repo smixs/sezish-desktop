@@ -7,6 +7,6 @@ import Testing
 /// (51 s vs 51–53 s, .scratch/reports/memory-2026-11-05.md).
 @Suite struct LocalSessionOptionsTests {
     @Test func weightsAreNotRepackedOnLoad() {
-        #expect(GigaAmTranscriber.sessionConfig["session.disable_prepacking"] == "1")
+        #expect(CtcModel.sessionConfig["session.disable_prepacking"] == "1")
     }
 }

@@ -80,7 +80,7 @@ enum AudioChunker {
         return best.cut
     }
 
-    private static func rms(_ samples: [Float], _ range: Range<Int>) -> Float {
+    static func rms(_ samples: [Float], _ range: Range<Int>) -> Float {
         guard !range.isEmpty else { return .infinity }
         var sum: Float = 0
         for index in range { sum += samples[index] * samples[index] }

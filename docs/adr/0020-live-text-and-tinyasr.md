@@ -6,11 +6,16 @@ take was silent until the key was released.
 
 Decisions:
 
-- **Every local model shows live text; the transcript does not change because of it.** TinyASR
-  streams by nature. The CTC models read finished audio, so `LivePreview` re-reads the last
-  8 s at most, at least 0.4 s of new audio apart and never for more than a third of the
-  engine's time. The inserted text still comes from the 30 s chunks. Measured on an M4 in a
-  release build: first words at 0.4 s, and 0.02-0.14 s added after the key is released.
+- **Every local model shows live text.** TinyASR streams by nature. The CTC models read
+  finished audio, so `GrowingReading` reads the chunk in steps, each with 6-10 s of speech
+  before the new words, and joins the readings between two words both agree on. A step at a
+  pause becomes the base for the next ones.
+- **The inserted text is that reading, not a new one of the whole chunk.** The first build
+  read up to 30 s again after the key was released, and Serge noticed the wait. On six
+  dictations of 9-19 s on a busy M4 the release took 0.05-0.25 s against 0.34-0.89 s for the
+  whole chunk. The text differs in a word or two per take, both ways. Tried and dropped:
+  cutting the audio at pauses (stray full stops, broken words) and whole readings in the
+  background (they compete with the release: up to 1.5 s).
 - **The circle grows into a pill.** The wave keeps its place on the left, the newest words
   stay on the right, unsettled words are paler. The width only grows, up to 460 pt.
 - **A live text belongs to one take.** `DictationCoordinator` numbers takes and drops texts

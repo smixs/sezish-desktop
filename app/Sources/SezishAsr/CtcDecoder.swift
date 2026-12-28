@@ -23,10 +23,14 @@ public enum CtcDecoder {
     ///   - tokens: id → token string.
     ///   - blankId: the CTC blank id to discard.
     public static func decode(frames: [[Float]], tokens: [String], blankId: Int) -> String {
+        decode(path: frames.compactMap(argmax), tokens: tokens, blankId: blankId)
+    }
+
+    /// The same from the best token of every frame.
+    static func decode(path: [Int], tokens: [String], blankId: Int) -> String {
         var ids: [Int] = []
         var previous = -1
-        for frame in frames {
-            guard let best = argmax(frame) else { continue }
+        for best in path {
             if best != previous { ids.append(best) }
             previous = best
         }
@@ -55,7 +59,7 @@ public enum CtcDecoder {
         return text
     }
 
-    private static func argmax(_ row: [Float]) -> Int? {
+    static func argmax(_ row: [Float]) -> Int? {
         guard var bestValue = row.first else { return nil }
         var bestIndex = 0
         for index in 1..<row.count where row[index] > bestValue {

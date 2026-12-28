@@ -39,9 +39,7 @@ public actor GigaAmTranscriber: StreamingTranscriber {
     private let modelURL: URL
     private let vocab: Vocab
 
-    private var env: ORTEnv?
-    private var preprocessor: ORTSession?
-    private var acousticModel: ORTSession?
+    private var model: CtcModel?
 
     /// Filled from the realtime audio thread by `feed`, emptied on the actor.
     private nonisolated let inbox = SampleBuffer()
@@ -53,7 +51,10 @@ public actor GigaAmTranscriber: StreamingTranscriber {
     /// reason so the user can run it again.
     private var streamFailure: Error?
     private var streaming = false
-    private var preview = LivePreview()
+    /// The chunk being spoken, read while it is spoken.
+    private var reading: GrowingReading
+    /// What the HUD showed last, to tell settled words from new ones.
+    private var shown = ""
     private var onText: (@Sendable (LiveText) -> Void)?
 
     /// The local engine failed silently until this existed: `.notice` and `.error` survive on
@@ -65,6 +66,7 @@ public actor GigaAmTranscriber: StreamingTranscriber {
     public init(modelURL: URL, vocab: Vocab) {
         self.modelURL = modelURL
         self.vocab = vocab
+        reading = GrowingReading(vocab: vocab)
     }
 
     /// Weights with the token table shipped in the module bundle.
@@ -132,17 +134,30 @@ public actor GigaAmTranscriber: StreamingTranscriber {
         // Drains queued by `feed` may still be waiting for the actor. Everything they would
         // have taken is taken here, and they find the take closed and do nothing.
         streaming = false
-        cutter.append(inbox.takeAll())
-        let parts = streamParts
-        let failure = streamFailure
-        let rest = cutter.takeRest()
-        resetTake()
+        let last = inbox.takeAll()
+        cutter.append(last)
+        reading.hear(last)
+        defer { resetTake() }
 
-        if let failure { throw failure }
-        // Normally one chunk at most; more when the drains never got the actor, and `transcribe`
-        // cuts that the same way this would have.
-        let tail = try await transcribe(rest)
-        return (parts + [tail]).filter { !$0.isEmpty }.joined(separator: " ")
+        if let streamFailure { throw streamFailure }
+        if cutter.pending.count > AudioChunker.defaultLimit {
+            // The drains never got the actor. `transcribe` cuts the same way they would have.
+            let tail = try await transcribe(cutter.takeRest())
+            return join(streamParts + [tail])
+        }
+        guard !cutter.pending.isEmpty else { return join(streamParts) }
+        let clock = ContinuousClock()
+        let start = clock.now
+        let unread = cutter.pending.count - reading.latest.count
+        let path = try reading.finish(cutter.pending) { try bestPath($0) }
+        let spoken = cutter.pending.count / 16
+        let took = Int((clock.now - start) / .milliseconds(1))
+        logger.notice("released \(spoken) ms, unread \(unread / 16) ms, took \(took) ms")
+        return join(streamParts + [text(of: path)])
+    }
+
+    private func join(_ parts: [String]) -> String {
+        parts.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     public func cancelStream() async {
@@ -159,7 +174,10 @@ public actor GigaAmTranscriber: StreamingTranscriber {
         guard streaming, streamFailure == nil else { return }
         let new = inbox.takeAll()
         cutter.append(new)
+        reading.hear(new)
         while let chunk = cutter.nextChunk() {
+            startReading()
+            reading.hear(cutter.pending)
             do {
                 let text = try run(chunk)
                 if !text.isEmpty { streamParts.append(text) }
@@ -170,32 +188,97 @@ public actor GigaAmTranscriber: StreamingTranscriber {
                 return
             }
         }
-        showPreview(adding: new)
+        updateReading()
     }
 
-    /// A preview that fails is skipped: it must never cost the user the take.
-    private func showPreview(adding new: [Float]) {
-        guard let onText else { return }
-        preview.append(new)
+    /// A failure here is not the take's: the release reads the audio again.
+    private func updateReading() {
+        guard reading.wantsUpdate(cutter.pending) else { return }
         let clock = ContinuousClock()
         let start = clock.now
-        guard let text = try? preview.update(read: { try run($0) }) else { return }
-        preview.tookSeconds((clock.now - start) / .seconds(1))
-        onText(text)
+        guard (try? reading.update(to: cutter.pending) { try bestPath($0) }) != nil else { return }
+        reading.tookSeconds((clock.now - start) / .seconds(1))
+        if let onText {
+            let current = text(of: reading.latest.path)
+            onText(LiveText(committed: join(streamParts), previous: shown, current: current))
+            shown = current
+        }
+    }
+
+    private func startReading() {
+        reading = GrowingReading(vocab: vocab)
+        shown = ""
     }
 
     private func resetTake() {
         cutter = StreamCutter()
         streamParts = []
         streamFailure = nil
-        preview = LivePreview()
+        startReading()
         onText = nil
     }
 
     /// One pass through the ONNX pipeline. The caller guarantees the buffer fits the model.
     private func run(_ samples16k: [Float]) throws -> String {
-        let (preprocessor, acousticModel) = try sessions()
+        text(of: try bestPath(samples16k))
+    }
 
+    private func text(of path: [Int]) -> String {
+        CtcDecoder.decode(path: path, tokens: vocab.tokens, blankId: vocab.blankId)
+    }
+
+    private func bestPath(_ samples16k: [Float]) throws -> [Int] {
+        try loadedModel().bestPath(samples16k)
+    }
+
+    private func loadedModel() throws -> CtcModel {
+        if let model { return model }
+        let loaded = try CtcModel(modelURL: modelURL)
+        model = loaded
+        return loaded
+    }
+}
+
+/// The two ONNX sessions, confined to the transcriber that owns them.
+final class CtcModel {
+    private let env: ORTEnv
+    private let preprocessor: ORTSession
+    private let acousticModel: ORTSession
+
+    /// Repacking the int8 weights into the engine's own layout costs ~300 MB for the life
+    /// of the session (peak 950 → 650 MB on a 20-minute meeting) and buys no speed here.
+    ///
+    /// Threads that sleep instead of spinning between steps: 1.3 against 1.8 s for 29 s of
+    /// audio on a busy M4, and nothing taken from the other apps.
+    static let sessionConfig = [
+        "session.disable_prepacking": "1",
+        "session.intra_op.allow_spinning": "0",
+    ]
+
+    /// The fast cores only: a step waits for its slowest thread.
+    private static let threads: Int32 = {
+        var count: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("hw.perflevel0.physicalcpu", &count, &size, nil, 0) == 0 else { return 2 }
+        return min(max(count, 1), 4)
+    }()
+
+    init(modelURL: URL) throws {
+        env = try ORTEnv(loggingLevel: .warning)
+        let options = try ORTSessionOptions()
+        try options.setIntraOpNumThreads(Self.threads)
+        for (key, value) in Self.sessionConfig {
+            try options.addConfigEntry(withKey: key, value: value)
+        }
+        let preprocessorURL = try Self.bundledResource("gigaam_v3_conv", "onnx")
+        preprocessor = try ORTSession(
+            env: env, modelPath: preprocessorURL.path, sessionOptions: options)
+        acousticModel = try ORTSession(
+            env: env, modelPath: modelURL.path, sessionOptions: options)
+    }
+
+    /// The best token of every 40 ms frame. The caller guarantees the buffer fits the model.
+    func bestPath(_ samples16k: [Float]) throws -> [Int] {
         let sampleCount = samples16k.count
         let waveforms = try Self.floatTensor(samples16k, shape: [1, sampleCount])
         let waveformLengths = try Self.int64Tensor([Int64(sampleCount)], shape: [1])
@@ -218,36 +301,7 @@ public actor GigaAmTranscriber: StreamingTranscriber {
         guard let logProbs = logits["log_probs"] else {
             throw SezishAsrError.unexpectedOutput("log_probs")
         }
-
-        let frames = try Self.frames(from: logProbs)
-        return CtcDecoder.decode(frames: frames, tokens: vocab.tokens, blankId: vocab.blankId)
-    }
-
-    // MARK: - Lazy session setup
-
-    /// Repacking the int8 weights into the engine's own layout costs ~300 MB for the life
-    /// of the session (peak 950 → 650 MB on a 20-minute meeting) and buys no speed here.
-    static let sessionConfig = ["session.disable_prepacking": "1"]
-
-    private func sessions() throws -> (ORTSession, ORTSession) {
-        if let preprocessor, let acousticModel { return (preprocessor, acousticModel) }
-
-        let env = try self.env ?? ORTEnv(loggingLevel: .warning)
-        let options = try ORTSessionOptions()
-        for (key, value) in Self.sessionConfig {
-            try options.addConfigEntry(withKey: key, value: value)
-        }
-        let preprocessorURL = try Self.bundledResource("gigaam_v3_conv", "onnx")
-
-        let preprocessor = try ORTSession(
-            env: env, modelPath: preprocessorURL.path, sessionOptions: options)
-        let acousticModel = try ORTSession(
-            env: env, modelPath: modelURL.path, sessionOptions: options)
-
-        self.env = env
-        self.preprocessor = preprocessor
-        self.acousticModel = acousticModel
-        return (preprocessor, acousticModel)
+        return try Self.frames(from: logProbs).compactMap(CtcDecoder.argmax)
     }
 
     // MARK: - Tensor helpers
