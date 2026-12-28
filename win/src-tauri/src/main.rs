@@ -21,6 +21,7 @@ mod platform;
 mod settings;
 mod sounds;
 mod tray;
+mod tray_text;
 
 fn main() {
     // No console in release builds: a setup failure must reach the log and the
