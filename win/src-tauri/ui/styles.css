@@ -939,6 +939,11 @@ button {
   color: var(--muted);
 }
 
+/* Text fields bring their own intrinsic width; the form must not widen the pane. */
+#pane-dictionary {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .dictionary-form {
   display: flex;
   gap: 8px;
