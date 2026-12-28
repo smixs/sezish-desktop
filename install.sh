@@ -3,8 +3,7 @@
 # Usage: curl -fsSL sezi.sh/install | bash
 set -euo pipefail
 
-# Served from our own box (dl.sezi.sh, h1): the GitHub repo is private, so
-# release-asset URLs are dead for anonymous users.
+# Builds and the CLI are served from dl.sezi.sh, not from GitHub releases.
 CLI_URL="https://dl.sezi.sh/sezish"
 BIN_DIR="$HOME/.local/bin"
 
