@@ -62,9 +62,16 @@ private let fixtureFiles = [
         #expect(punctuated.remoteBase.absoluteString == "https://dl.sezi.sh/models/")
         #expect(Set(multilingual.files.map(\.name)).isDisjoint(with: punctuated.files.map(\.name)))
 
+        // One shared directory: deleting a model must not take another one's files.
+        let names = AsrModel.allCases.flatMap { $0.files.map(\.name) }
+        #expect(Set(names).count == names.count)
         for model in AsrModel.allCases {
-            #expect(model.files.filter { $0.name.hasSuffix(".onnx") } == [model.onnxFile])
-            #expect(model.files.contains(model.vocabFile))
+            switch model.runtime {
+            case .ctc(let weights, let vocab):
+                #expect(model.files.contains(weights) && model.files.contains(vocab))
+            case .tinyAsr(let recognizer, let vad, let detector):
+                #expect(model.files == [recognizer, vad, detector])
+            }
             #expect(model.downloadBytes == model.files.reduce(0) { $0 + $1.size })
         }
     }
