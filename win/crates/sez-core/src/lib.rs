@@ -1,3 +1,6 @@
+// `async_trait` repeats `#[must_use]` on the futures it generates.
+#![allow(clippy::double_must_use)]
+
 use async_trait::async_trait;
 use std::time::Duration;
 use thiserror::Error;

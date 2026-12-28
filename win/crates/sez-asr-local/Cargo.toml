@@ -18,6 +18,7 @@ tinyasr = { path = "../../../app/Vendor/tinyasr", optional = true }
 httpmock = "0.8"
 serde_json = "1"
 tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [features]
 local-inference = ["dep:ort", "dep:tinyasr"]

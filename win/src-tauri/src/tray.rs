@@ -8,8 +8,8 @@ use tauri::{include_image, App};
 
 pub const MENU_DICTATION: &str = "dictation";
 pub const MENU_MODEL: &str = "model";
-pub const MENU_MODEL_MULTILINGUAL: &str = "model-multilingual";
-pub const MENU_MODEL_RU_EN_PUNCTUATED: &str = "model-ru-en-punctuated";
+/// Followed by [`AsrModel::as_str`].
+pub const MENU_MODEL_PREFIX: &str = "model-";
 pub const MENU_SETTINGS: &str = "settings";
 pub const MENU_HISTORY: &str = "history";
 pub const MENU_UPDATES: &str = "updates";
@@ -29,8 +29,8 @@ pub struct TrayUi {
     state: MenuItem<tauri::Wry>,
     dictation: MenuItem<tauri::Wry>,
     model: MenuItem<tauri::Wry>,
-    /// The two local models, in `AsrModel` order.
-    model_choices: [CheckMenuItem<tauri::Wry>; 2],
+    /// The local models, in [`AsrModel::ALL`] order.
+    model_choices: [CheckMenuItem<tauri::Wry>; 3],
     recent: [MenuItem<tauri::Wry>; 3],
     hud: Option<Hud>,
 }
@@ -50,24 +50,18 @@ impl TrayUi {
         let dictation =
             MenuItem::with_id(app, MENU_DICTATION, "Start dictation", true, None::<&str>)?;
         let model = MenuItem::with_id(app, MENU_MODEL, "Local model", false, None::<&str>)?;
-        let model_choices = [
+        let choice = |model: AsrModel| {
             CheckMenuItem::with_id(
                 app,
-                MENU_MODEL_MULTILINGUAL,
-                model_title(AsrModel::Multilingual, AppLanguage::Ru),
+                format!("{MENU_MODEL_PREFIX}{}", model.as_str()),
+                model_title(model, AppLanguage::Ru),
                 true,
-                true,
+                model == AsrModel::default(),
                 None::<&str>,
-            )?,
-            CheckMenuItem::with_id(
-                app,
-                MENU_MODEL_RU_EN_PUNCTUATED,
-                model_title(AsrModel::RuEnPunctuated, AppLanguage::Ru),
-                true,
-                false,
-                None::<&str>,
-            )?,
-        ];
+            )
+        };
+        let [multilingual, punctuated, tiny] = AsrModel::ALL;
+        let model_choices = [choice(multilingual)?, choice(punctuated)?, choice(tiny)?];
         let recent = [
             MenuItem::with_id(app, "recent-0", "No recent dictations", false, None::<&str>)?,
             MenuItem::with_id(app, "recent-1", "", false, None::<&str>)?,
@@ -91,6 +85,7 @@ impl TrayUi {
                 &model,
                 &model_choices[0],
                 &model_choices[1],
+                &model_choices[2],
                 &separator_1,
                 &recent[0],
                 &recent[1],
@@ -135,6 +130,11 @@ impl TrayUi {
     /// The HUD's level input for the capture tap; None when the HUD failed to build.
     pub fn level_sink(&self) -> Option<crate::hud::LevelSink> {
         self.hud.as_ref().map(crate::hud::Hud::level_sink)
+    }
+
+    /// Where the local engine's live words go; None when the HUD failed to build.
+    pub fn live_sink(&self) -> Option<crate::hud::LiveSink> {
+        self.hud.as_ref().map(crate::hud::Hud::live_sink)
     }
 
     pub fn set_hud_style(
@@ -192,11 +192,7 @@ impl TrayUi {
         model: AsrModel,
         language: AppLanguage,
     ) {
-        for (item, choice) in self
-            .model_choices
-            .iter()
-            .zip([AsrModel::Multilingual, AsrModel::RuEnPunctuated])
-        {
+        for (item, choice) in self.model_choices.iter().zip(AsrModel::ALL) {
             let _ = item.set_text(model_title(choice, language));
             let _ = item.set_checked(choice == model);
             let _ = item.set_enabled(effective_mode == TranscriptionPreference::Local);
@@ -259,6 +255,8 @@ fn model_title(model: AsrModel, language: AppLanguage) -> &'static str {
         (AsrModel::Multilingual, AppLanguage::Uz) => "Rus, oʼzbek, qozoq, qirgʼiz",
         (AsrModel::RuEnPunctuated, AppLanguage::Ru) => "Русский и английский",
         (AsrModel::RuEnPunctuated, AppLanguage::Uz) => "Rus va ingliz",
+        (AsrModel::TinyRuEn, AppLanguage::Ru) => "TinyASR: русский и английский",
+        (AsrModel::TinyRuEn, AppLanguage::Uz) => "TinyASR: rus va ingliz",
     }
 }
 

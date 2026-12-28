@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use sez_asr_cloud::gemini::{GeminiMode, GeminiTranscriber};
 use sez_asr_cloud::openai::OpenAiTranscriber;
 use sez_asr_cloud::CloudTranscriber;
-use sez_asr_local::{AsrModel, LocalTranscriber, ModelDownloader, ModelStore};
+use sez_asr_local::{AsrModel, LocalEngine, ModelDownloader, ModelStore};
 use sez_audio::CpalMic;
 use sez_core::feedback::{HudNotice, SoundEvent};
 use sez_core::{Clock, Coordinator, History, HistoryEntry, SezError, State, Transcriber};
@@ -39,7 +39,7 @@ type AppCoordinator = Coordinator<CpalMic, ActiveTranscriber, PlatformInserter, 
 
 enum ActiveTranscriber {
     Cloud(CloudTranscriber),
-    Local(LocalTranscriber),
+    Local(LocalEngine),
     OpenAi(OpenAiTranscriber),
     Gemini(GeminiTranscriber),
 }
@@ -111,7 +111,7 @@ struct RuntimeState {
     coordinator_mode: Option<TranscriptionPreference>,
     /// The local model the coordinator runs on, shared for «Распознать заново» so a
     /// retry never loads a second copy. Dropped together with the coordinator.
-    local_engine: Option<LocalTranscriber>,
+    local_engine: Option<LocalEngine>,
 }
 
 struct CloudCredentials {
@@ -148,6 +148,8 @@ pub struct AppController {
     cloud_credentials: Option<CloudCredentials>,
     /// The HUD's wave input, fed by the capture tap in every mode.
     level: Option<crate::hud::LevelSink>,
+    /// The HUD's line of words, fed by the local engine.
+    live: Option<crate::hud::LiveSink>,
     /// The first-run tour while its window is open.
     onboarding: SyncMutex<Option<crate::onboarding::Flow>>,
 }
@@ -165,6 +167,7 @@ impl AppController {
             ModelStatusDto::Missing
         };
         let level = tray.level_sink();
+        let live = tray.live_sink();
         let controller = Arc::new(Self {
             app,
             tray,
@@ -187,6 +190,7 @@ impl AppController {
             hotkey: SyncMutex::new(None),
             cloud_credentials: baked_cloud_credentials(),
             level,
+            live,
             onboarding: SyncMutex::new(None),
         });
 
@@ -606,7 +610,7 @@ impl AppController {
         let text = match transcriber {
             // The batch path: the dictation stream of the live coordinator stays untouched.
             ActiveTranscriber::Local(local) => tauri::async_runtime::spawn_blocking(move || {
-                tauri::async_runtime::block_on(local.transcribe(&samples))
+                tauri::async_runtime::block_on(local.transcribe_recording(&samples))
             })
             .await
             .map_err(|error| AppError::internal(error.to_string()))?
@@ -992,12 +996,8 @@ impl AppController {
             TranscriptionPreference::Local => {
                 let model = runtime.settings.local_model;
                 let store = self.model_store();
-                let (Some(model_path), Some(vocab_path)) = (store.onnx_path(), store.vocab_path())
-                else {
-                    return Err(AppError::not_ready("local model file is unavailable"));
-                };
                 let load_started = Instant::now();
-                match LocalTranscriber::new(model_path, vocab_path, model) {
+                match LocalEngine::load(&store, model) {
                     Ok(transcriber) => {
                         crate::obs::log(&format!(
                             "model load ok in {}ms ({})",
@@ -1006,6 +1006,9 @@ impl AppController {
                         ));
                         self.set_model_status(ModelStatusDto::Ready);
                         lock_recover(&self.model_idle).on_loaded();
+                        if let Some(live) = self.live.clone() {
+                            transcriber.set_on_text(Arc::new(move |text| live.show(&text)));
+                        }
                         ActiveTranscriber::Local(transcriber)
                     }
                     Err(error) => {

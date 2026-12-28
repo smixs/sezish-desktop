@@ -196,7 +196,7 @@ const fixture = {
     { text: "Ertaga soat oʼnda qoʼngʼiroq bor.", recorded_at: now - 90_000 }
   ],
   modelStatus: { kind: "ready" },
-  version: "0.1.11-preview"
+  version: "0.1.12-preview"
 };
 
 const GEMINI_IN_RELEASE = false;
@@ -443,9 +443,7 @@ function renderRecognition() {
   renderFooter(elements["openai-footer"], settings.openai_api_key_set, t.openaiFooter, t);
 
   elements["model-section"].hidden = settings.effective_transcription_mode !== "local";
-  check(all("[data-model]"), (el) =>
-    el.dataset.model === (settings.local_model === "ru-en-punctuated" ? "ru-en-punctuated" : "multilingual")
-  );
+  check(all("[data-model]"), (el) => el.dataset.model === settings.local_model);
   renderModel();
 }
 

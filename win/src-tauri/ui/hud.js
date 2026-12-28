@@ -6,6 +6,8 @@
   window.sezishPhase = function (phase) {
     if (!phases[phase]) return;
     closeNotice();
+    // The words stay while the take is transcribed, like on the Mac.
+    if (phase !== "transcribing") clearLive();
     document.body.setAttribute("data-phase", phase);
     if (onPhase) onPhase(phase);
     if (phase === "recording") startWave();
@@ -43,6 +45,38 @@
   };
   window.sezishLevel = function (value) {
     target = isFinite(value) ? Math.min(Math.max(value, 0), 1) : 0;
+  };
+
+  /* The circle grows into a pill with the wave on the left and the last words
+     on the right, up to LIVE_MAX; then it stands still. It never shrinks
+     within a take, or every rewritten word would twitch it. */
+  var LIVE_MAX = 460;
+  var LIVE_SIDES = 42 + 17; // the wave and the right padding, as in hud.css
+  var CIRCLE = 44;
+  var liveStable = document.querySelector(".live-stable");
+  var liveTentative = document.querySelector(".live-tentative");
+  var liveLine = document.querySelector(".live-line");
+  var liveWidth = CIRCLE;
+
+  function clearLive() {
+    liveWidth = CIRCLE;
+    liveStable.textContent = "";
+    liveTentative.textContent = "";
+    document.body.classList.remove("live-on", "live-full");
+    document.documentElement.style.removeProperty("--hud-width");
+  }
+
+  window.sezishLive = function (stable, tentative) {
+    if (document.body.getAttribute("data-phase") !== "recording") return;
+    liveStable.textContent = stable;
+    liveTentative.textContent = tentative;
+    // Even, like the circle: an odd width would centre the pill on half a pixel.
+    var needed = 2 * Math.ceil((liveLine.getBoundingClientRect().width + LIVE_SIDES) / 2);
+    var room = Math.min(LIVE_MAX, window.innerWidth - (72 - CIRCLE));
+    liveWidth = Math.min(Math.max(needed, liveWidth), room);
+    document.body.classList.add("live-on");
+    document.body.classList.toggle("live-full", needed > room);
+    document.documentElement.style.setProperty("--hud-width", liveWidth + "px");
   };
 
   function color(index, at) {
@@ -105,6 +139,7 @@
 
   window.sezishNotice = function (text, ms, clickable) {
     closeNotice();
+    clearLive();
     stopWave();
     pillText.textContent = text;
     pillClickable = !!clickable;

@@ -28,11 +28,16 @@ const SESSION_CONFIG: &[(&str, &str)] = &[
 ];
 
 fn session_builder() -> Result<ort::session::builder::SessionBuilder, ort::Error> {
-    SESSION_CONFIG
-        .iter()
-        .try_fold(Session::builder()?, |builder, (key, value)| {
-            builder.with_config_entry(key, value)
-        })
+    SESSION_CONFIG.iter().try_fold(
+        Session::builder()?.with_intra_threads(threads())?,
+        |builder, (key, value)| builder.with_config_entry(key, value),
+    )
+}
+
+/// The fast cores only, as on the Mac: a step waits for its slowest thread. Half the logical
+/// processors is the physical cores on most x86 machines, and past four little is gained.
+pub(crate) fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |count| (count.get() / 2).clamp(1, 4))
 }
 
 /// How far the streamed take may fall short of the recording the microphone returned before it

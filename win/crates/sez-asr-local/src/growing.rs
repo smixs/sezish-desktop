@@ -236,8 +236,10 @@ pub struct LivePace {
 }
 
 impl LivePace {
-    /// Reading one second of speech may take this long.
-    const SLOWEST: f64 = 0.25;
+    /// Reading one second of speech may take this long: three times an Apple M4.
+    const SLOWEST: f64 = 0.15;
+    /// Shorter readings are mostly the fixed cost of a run.
+    const SHORTEST: usize = 32_000; // 2 s
     /// One busy moment is not a slow computer.
     const PATIENCE: u8 = 3;
 
@@ -247,7 +249,7 @@ impl LivePace {
 
     /// An update read `samples` of audio in `took`.
     pub fn record(&mut self, samples: usize, took: Duration) {
-        if self.is_off() {
+        if self.is_off() || samples < Self::SHORTEST {
             return;
         }
         let slow = took.as_secs_f64() > samples as f64 / 16_000.0 * Self::SLOWEST;
@@ -267,6 +269,7 @@ mod tests {
         for took in [slow, slow, fast, slow, slow] {
             pace.record(32_000, took);
         }
+        pace.record(6_400, slow);
         assert!(!pace.is_off());
         pace.record(32_000, slow);
         assert!(pace.is_off());

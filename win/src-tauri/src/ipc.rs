@@ -376,13 +376,7 @@ fn parse_transcription_mode(mode: &str) -> Result<TranscriptionPreference, AppEr
 }
 
 fn parse_local_model(model: &str) -> Result<AsrModel, AppError> {
-    match model {
-        "multilingual" => Ok(AsrModel::Multilingual),
-        "ru-en-punctuated" => Ok(AsrModel::RuEnPunctuated),
-        _ => Err(AppError::invalid(
-            "local model must be either \"multilingual\" or \"ru-en-punctuated\"",
-        )),
-    }
+    AsrModel::from_name(model).ok_or_else(|| AppError::invalid("unknown local model"))
 }
 
 /// Where «Получить ключ» leads (Mac `RecognitionPane`).

@@ -31,3 +31,15 @@ Decisions:
 - **Both native dependencies are vendored.** Microsoft removed the ONNX Runtime Swift package
   and its archive; the sources are the pinned commit, and the archive comes from a mirror
   under the checksum Microsoft published.
+
+Windows (0.1.12) follows the same decisions, with these differences:
+
+- **`tinyasr` is a path dependency on `app/Vendor/tinyasr`**, without the C API. A session
+  borrows the models, so both live on one thread and the app talks to it by messages.
+- **Live reading turns itself off on a slow computer.** Three readings in a row slower than
+  0.15 s per second of audio (an Apple M4 needs 0.05) and the CTC models go back to reading
+  the tail after the release. An update still running at the release would cost more there
+  than live text saves. Not measured on a Windows machine yet.
+- **The window is as wide as the widest pill for the whole recording**, transparent and
+  click-through around it; the page animates the pill, because resizing a WebView2 window
+  every frame flickers.

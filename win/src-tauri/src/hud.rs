@@ -7,6 +7,7 @@
 //! still shows the phase, and every failure goes to the field log.
 
 use crate::tray::TrayPhase;
+use sez_asr_local::LiveText;
 use sez_core::wave::{decibels, rms, AutoLevel, WaveIntensity};
 use tauri::{
     AppHandle, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -24,6 +25,14 @@ const TOP_GAP: f64 = 10.0;
 pub const NOTICE_CHAR_PX: f64 = 7.4;
 pub const NOTICE_PADDING_PX: f64 = 64.0;
 pub const NOTICE_MAX_PX: f64 = 420.0;
+
+/// Widest the pill gets while it shows the words being spoken (Mac `liveMaxWidth`).
+const LIVE_MAX_PX: f64 = 460.0;
+/// The window is this wide for the whole recording: the page animates the pill inside it,
+/// and what is around the pill is transparent and lets the clicks through.
+const RECORDING_PX: f64 = LIVE_MAX_PX + SIZE - 44.0;
+/// Characters of live text sent to the page: more than the pill can show (Mac `liveCharacters`).
+const LIVE_CHARACTERS: usize = 120;
 
 /// Where the indicator sits: above the taskbar (default) or under the top edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +69,8 @@ pub struct Hud {
     /// Bumped by every notice and every show, so a notice's timer only hides
     /// the pill it put up.
     generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Whether a recording is on screen; the engine's words are dropped otherwise.
+    listening: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Hud {
@@ -85,6 +96,7 @@ impl Hud {
             window,
             style: std::sync::Mutex::new((HudPlacement::Bottom, WaveIntensity::Lively)),
             generation: Default::default(),
+            listening: Default::default(),
         })
     }
 
@@ -110,19 +122,31 @@ impl Hud {
         }
     }
 
+    /// Where the words being spoken go; cloned into the local engine.
+    pub fn live_sink(&self) -> LiveSink {
+        LiveSink {
+            window: self.window.clone(),
+            listening: self.listening.clone(),
+        }
+    }
+
     /// Shows the indicator on recording, morphs it on transcribing, hides on idle.
     pub fn set_phase(&self, phase: TrayPhase) {
+        use std::sync::atomic::Ordering;
+        self.listening.store(false, Ordering::Release);
         let result = match phase {
             TrayPhase::Idle => self.window.hide(),
             TrayPhase::Recording => {
-                self.generation
-                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                self.generation.fetch_add(1, Ordering::AcqRel);
                 let (_, intensity) = self.current_style();
                 self.place()
                     .and_then(|()| self.window.set_ignore_cursor_events(true))
                     .and_then(|()| self.window.eval(wave_script(intensity)))
                     .and_then(|()| self.window.eval(phase_script(phase)))
-                    .and_then(|()| self.window.show())
+                    .and_then(|()| {
+                        self.listening.store(true, Ordering::Release);
+                        self.window.show()
+                    })
             }
             TrayPhase::Transcribing => self.window.eval(phase_script(phase)),
         };
@@ -193,11 +217,11 @@ impl Hud {
         let Some((area, scale)) = self.work_area()? else {
             return Ok(());
         };
-        let size = (SIZE * scale).round() as i32;
         let (placement, _) = self.current_style();
-        let (x, y) = placed(area, size, scale, placement);
+        let (x, y, width) = frame(area, scale, placement, RECORDING_PX);
+        let height = (SIZE * scale).round() as u32;
         self.window
-            .set_size(PhysicalSize::new(size as u32, size as u32))?;
+            .set_size(PhysicalSize::new(width.max(1) as u32, height))?;
         self.window.set_position(PhysicalPosition::new(x, y))
     }
 }
@@ -227,6 +251,22 @@ impl LevelSink {
         if let Some(level) = level {
             let _ = self.window.eval(level_script(level));
         }
+    }
+}
+
+/// The local engine's handle on the HUD: the words of the take being recorded.
+#[derive(Clone)]
+pub struct LiveSink {
+    window: WebviewWindow,
+    listening: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl LiveSink {
+    pub fn show(&self, text: &LiveText) {
+        if text.is_empty() || !self.listening.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
+        let _ = self.window.eval(live_script(&text.tail(LIVE_CHARACTERS)));
     }
 }
 
@@ -286,7 +326,13 @@ pub fn notice_frame(
     chars: usize,
 ) -> (i32, i32, i32) {
     let logical = (chars as f64 * NOTICE_CHAR_PX + NOTICE_PADDING_PX).min(NOTICE_MAX_PX);
-    let width = (logical * scale).round() as i32;
+    frame(area, scale, placement, logical)
+}
+
+/// Window frame `logical` px wide: (x, y, width), centred where the circle is and never
+/// wider than the work area.
+fn frame(area: WorkArea, scale: f64, placement: HudPlacement, logical: f64) -> (i32, i32, i32) {
+    let width = ((logical * scale).round() as i32).min(area.width);
     let size = (SIZE * scale).round() as i32;
     let (_, y) = placed(area, size, scale, placement);
     (area.x + ((area.width - width) / 2).max(0), y, width)
@@ -329,6 +375,15 @@ impl LevelFeed {
 
 pub fn level_script(level: f32) -> String {
     format!("window.sezishLevel&&window.sezishLevel({level:.3})")
+}
+
+pub fn live_script(text: &LiveText) -> String {
+    let word = |text: &str| serde_json::Value::String(text.to_owned());
+    format!(
+        "window.sezishLive&&window.sezishLive({},{})",
+        word(&text.stable),
+        word(&text.tentative)
+    )
 }
 
 /// Hands the page the numbers of one wave strength (`WaveIntensity`).
@@ -525,6 +580,13 @@ mod tests {
             "window.sezishLevel&&window.sezishLevel(0.500)"
         );
         assert_eq!(
+            live_script(&LiveText {
+                stable: "скажи \"да\"".to_owned(),
+                tentative: " и".to_owned(),
+            }),
+            "window.sezishLive&&window.sezishLive(\"скажи \\\"да\\\"\",\" и\")"
+        );
+        assert_eq!(
             wave_script(sez_core::wave::WaveIntensity::Lively),
             "window.sezishWave&&window.sezishWave({\"attack\":0.05,\"base\":1.3,\"gain\":1.2,\"minScale\":0.25,\"release\":0.22,\"swing\":0.85})"
         );
@@ -580,5 +642,26 @@ mod tests {
         assert_eq!(y, origin(area, 72, 1.0).1);
         let (_, _, capped) = notice_frame(area, 1.0, HudPlacement::Bottom, 500);
         assert_eq!(capped, NOTICE_MAX_PX as i32);
+    }
+
+    /// The window has room for the widest pill and its glow, around the circle's centre, and
+    /// a screen narrower than that is not outgrown.
+    #[test]
+    fn the_recording_window_fits_the_widest_pill() {
+        let area = WorkArea {
+            x: 100,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        assert_eq!(
+            frame(area, 1.0, HudPlacement::Bottom, RECORDING_PX),
+            (100 + (1920 - 488) / 2, origin(area, 72, 1.0).1, 488)
+        );
+        let narrow = WorkArea { width: 800, ..area };
+        assert_eq!(
+            frame(narrow, 2.0, HudPlacement::Bottom, RECORDING_PX),
+            (100, origin(narrow, 144, 2.0).1, 800)
+        );
     }
 }

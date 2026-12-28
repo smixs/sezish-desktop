@@ -1,8 +1,11 @@
-/* Dictation HUD: a 44 px circle inside a 72 px transparent window. Same tokens
+/* Dictation HUD: a 44 px circle in a transparent window; it widens into a pill
+   with the words being spoken. Same tokens
    as the Mac panel: hudBg #14110F @ 92 %, brand gradient rim, ease-out curve. */
 
 :root {
   --hud-size: 44px;
+  /* hud.js widens the pill while the words come. */
+  --hud-width: 44px;
   --hud-bg: rgba(20, 17, 15, 0.92);
   --brand-ease: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -36,17 +39,19 @@ body {
 .rim,
 .disc {
   grid-area: 1 / 1;
-  width: var(--hud-size);
+  width: var(--hud-width);
   height: var(--hud-size);
-  border-radius: 50%;
+  border-radius: calc(var(--hud-size) / 2);
+  transition: width 0.24s var(--brand-ease);
 }
 
 /* Metallic rim, masked to a 2.5 px ring. The WebGL plasma canvas paints it
    when the context is available; the rotating conic gradient is the fallback.
    At 1.25 px the ring was too thin for either to read on a 100 % display. */
 .rim {
-  width: calc(var(--hud-size) + 5px);
+  width: calc(var(--hud-width) + 5px);
   height: calc(var(--hud-size) + 5px);
+  border-radius: calc(var(--hud-size) / 2 + 2.5px);
   background: conic-gradient(
     from var(--rim-angle),
     #ffa700,
@@ -58,6 +63,14 @@ body {
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.85px), #000 calc(100% - 2.5px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 2.85px), #000 calc(100% - 2.5px));
   animation: rim-spin 0.73s linear infinite;
+}
+
+/* A radial mask only fits the circle; the pill cuts its middle out by the box. */
+body.live-on .rim {
+  padding: 3px; /* half a pixel under the pill, so no gap shows between them */
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 
 /* hud.js adds .webgl-ok to body once the shader program links. */
@@ -73,6 +86,13 @@ body.webgl-ok .rim {
   border-radius: 50%;
 }
 
+/* Out of the padding, so the plasma reaches the ring. */
+body.live-on .rim-plasma {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
 body.webgl-ok .rim-plasma {
   display: block;
 }
@@ -82,7 +102,34 @@ body.webgl-ok .rim-plasma {
   position: relative;
   background: var(--hud-bg);
   display: grid;
+  grid-template-columns: var(--hud-size);
   place-items: center;
+}
+
+/* The words being spoken, right of the wave (Mac `showLive`). */
+.live {
+  position: absolute;
+  inset: 0 17px 0 42px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font: 500 13px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  white-space: pre;
+}
+.live-line {
+  flex: none;
+}
+.live-stable {
+  color: rgba(255, 255, 255, 0.94);
+}
+.live-tentative {
+  color: rgba(255, 255, 255, 0.55);
+}
+/* The pill is full: the last words stay, the older ones slide out on the left. */
+body.live-full .live {
+  justify-content: flex-end;
+  -webkit-mask: linear-gradient(to right, transparent, #000 28px);
+  mask: linear-gradient(to right, transparent, #000 28px);
 }
 
 .glyph,
@@ -184,6 +231,10 @@ body[data-phase="notice"] .disc {
 @media (prefers-reduced-motion: reduce) {
   .rim {
     animation: none;
+  }
+  .rim,
+  .disc {
+    transition: none;
   }
   /* Only the fade survives: no widening (Mac Reduce Motion). */
   .pill {

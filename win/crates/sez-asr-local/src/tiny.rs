@@ -8,7 +8,9 @@
 //! A session borrows the loaded models, so both live on one thread of their own, and the
 //! messages to it keep the takes in order.
 
-use crate::inference::{lock, seconds, waveform, LocalTranscriberError, STREAM_COVERAGE_SLACK};
+use crate::inference::{
+    lock, seconds, threads, waveform, LocalTranscriberError, STREAM_COVERAGE_SLACK,
+};
 use crate::{LiveText, ModelStore, OnText};
 use sez_core::{SezError, Transcriber};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -432,10 +434,4 @@ impl Take<'_> {
             transcript: Transcript::default(),
         }
     }
-}
-
-/// Half the logical processors is the physical cores on most x86 machines, and more than four
-/// threads gain nothing on a model this small.
-fn threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |count| (count.get() / 2).clamp(1, 4))
 }
