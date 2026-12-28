@@ -37,8 +37,6 @@ Works offline with a model on your own computer. No account, no subscription.</p
 
 The circle on screen grows into a pill and shows your last words. Paler words may still change. Release the key and the text is pasted. On an Apple M4, six dictations of 9 to 19 seconds were ready 0.05 to 0.25 s after release.
 
-> [!NOTE]
-
 ## What it does
 
 | | Mac | Windows (beta) |
