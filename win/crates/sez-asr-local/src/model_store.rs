@@ -242,6 +242,34 @@ mod tests {
         );
     }
 
+    /// The macOS `AsrModel.tinyRuEn` files.
+    #[test]
+    fn the_light_bundle_matches_the_files_on_the_server() {
+        let store = ModelStore::for_model(AsrModel::TinyRuEn, Some(PathBuf::from("/models")));
+
+        assert_eq!(
+            store
+                .files
+                .iter()
+                .map(|file| (file.name.as_str(), file.size))
+                .collect::<Vec<_>>(),
+            vec![
+                ("tinyasr-en-ru-uk.tzf", 38_257_705),
+                ("tinyasr-vad.onnx", 2_204_103),
+                ("tinyasr-lid.bin", 4_443_098),
+            ]
+        );
+        assert_eq!(
+            store.remote_url(&store.files[0]),
+            "https://dl.sezi.sh/models/tinyasr-en-ru-uk.tzf"
+        );
+        assert_eq!(AsrModel::TinyRuEn.as_str(), "tinyasr-ru-en");
+        assert_eq!(
+            serde_json::to_string(&AsrModel::TinyRuEn).expect("serializable"),
+            "\"tinyasr-ru-en\""
+        );
+    }
+
     #[test]
     fn injected_root_is_used_exactly_for_local_and_remote_paths() {
         let directory = TempDir::new().expect("temporary directory should be created");
