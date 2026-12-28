@@ -98,6 +98,8 @@ make test
 
 Нашёл ошибку или слово, которое приложение упорно путает? [Напиши issue](https://github.com/smixs/sezish-desktop/issues): версия приложения, версия системы и шаги. Разработчикам и агентам сначала сюда: [AGENTS.md](./AGENTS.md).
 
+Спасибо [@hole-maker](https://github.com/hole-maker) за личный словарь и перевод меню для Windows и подробные проверки на Windows.
+
 ## Лицензия
 
 Код под [Apache-2.0](./LICENSE). Собранное приложение для Mac включает TinyASR и распространяется под [GPL-3.0-or-later](./app/LICENSE-GPL-3.0). Заимствования из [Hex](https://github.com/anomalyco/hex) и других проектов перечислены в [списке сторонних компонентов](./app/THIRD_PARTY_NOTICES.md).

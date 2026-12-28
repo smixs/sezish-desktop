@@ -98,6 +98,8 @@ make test
 
 Found a bug or a word it keeps getting wrong? [Open an issue](https://github.com/smixs/sezish-desktop/issues) with the app version, your system version and the steps. Contributors and coding agents start with [AGENTS.md](./AGENTS.md).
 
+Thanks to [@hole-maker](https://github.com/hole-maker) for the Windows personal dictionary, the translated tray menu and thorough testing on Windows.
+
 ## License
 
 The code is [Apache-2.0](./LICENSE). The built Mac app includes TinyASR and is distributed under [GPL-3.0-or-later](./app/LICENSE-GPL-3.0). Parts adapted from [Hex](https://github.com/anomalyco/hex) and other projects are listed in the [third-party notices](./app/THIRD_PARTY_NOTICES.md).
