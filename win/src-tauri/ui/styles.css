@@ -213,6 +213,10 @@ button {
   background: #ff3600;
 }
 
+.tile-dictionary {
+  background: #ff0087;
+}
+
 .sidebar-footer {
   display: grid;
   justify-items: start;
@@ -924,4 +928,51 @@ button {
   *::after {
     transition-duration: 0ms !important;
   }
+}
+
+/* ----------------------------------------------------------- dictionary -- */
+
+.pane-lead {
+  margin: 0;
+  padding-left: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dictionary-form {
+  display: flex;
+  gap: 8px;
+}
+
+.dictionary-form[hidden] {
+  display: none;
+}
+
+.dictionary-form .text-field {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.dictionary-form #dictionary-aliases {
+  flex: 1.6;
+}
+
+.dictionary-row {
+  align-items: center;
+}
+
+.dictionary-word {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.dictionary-variants {
+  color: var(--muted);
+}
+
+/* Editing is what this list is for, so its buttons do not wait for a hover. */
+.dictionary-row .history-copy {
+  opacity: 1;
 }

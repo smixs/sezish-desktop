@@ -6,6 +6,9 @@ use thiserror::Error;
 pub enum AppError {
     #[error("{message}")]
     InvalidInput { message: String },
+    /// The dictionary already has this word or variant.
+    #[error("{message}")]
+    Conflict { message: String },
     #[error("{message}")]
     Busy { message: String },
     #[error("{message}")]
@@ -44,6 +47,18 @@ impl AppError {
     pub fn internal(message: impl Into<String>) -> Self {
         Self::Internal {
             message: message.into(),
+        }
+    }
+}
+
+impl From<crate::dictionary::Problem> for AppError {
+    fn from(problem: crate::dictionary::Problem) -> Self {
+        use crate::dictionary::Problem;
+        let message = problem.to_string();
+        match problem {
+            Problem::Conflict => Self::Conflict { message },
+            Problem::Empty => Self::invalid(message),
+            Problem::File(_) | Problem::Rules(_) => Self::internal(message),
         }
     }
 }

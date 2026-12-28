@@ -1,6 +1,7 @@
 use crate::controller::AppController;
 use crate::dto::{
-    DictationEntryDto, DictationOutcomeDto, ModelStatusDto, SettingsDto, UpdateCheckDto,
+    DictationEntryDto, DictationOutcomeDto, DictionaryEntryDto, ModelStatusDto, SettingsDto,
+    UpdateCheckDto,
 };
 use crate::error::AppError;
 use crate::hud::HudPlacement;
@@ -249,6 +250,38 @@ pub async fn play_history_entry(
     index: u32,
 ) -> Result<(), AppError> {
     controller.play_history_entry(index).await
+}
+
+fn dictionary_rows(entries: Vec<crate::dictionary::Entry>) -> Vec<DictionaryEntryDto> {
+    entries.into_iter().map(Into::into).collect()
+}
+
+#[tauri::command]
+pub fn dictionary_entries(
+    controller: State<'_, Arc<AppController>>,
+) -> Result<Vec<DictionaryEntryDto>, AppError> {
+    controller.dictionary_entries().map(dictionary_rows)
+}
+
+/// Adds a word, or edits the one whose id is `replacing`.
+#[tauri::command]
+pub fn save_dictionary_entry(
+    controller: State<'_, Arc<AppController>>,
+    word: String,
+    aliases: Vec<String>,
+    replacing: Option<String>,
+) -> Result<Vec<DictionaryEntryDto>, AppError> {
+    controller
+        .save_dictionary_entry(&word, &aliases, replacing.as_deref())
+        .map(dictionary_rows)
+}
+
+#[tauri::command]
+pub fn remove_dictionary_entry(
+    controller: State<'_, Arc<AppController>>,
+    id: String,
+) -> Result<Vec<DictionaryEntryDto>, AppError> {
+    controller.remove_dictionary_entry(&id).map(dictionary_rows)
 }
 
 #[tauri::command]

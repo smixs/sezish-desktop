@@ -82,3 +82,21 @@ pub struct OnboardingDto {
     /// The microphone just turned on: the window shows the check, then continues.
     pub advance_soon: bool,
 }
+
+/// One dictionary row; `id` names it in later edits.
+#[derive(Clone, Debug, Serialize)]
+pub struct DictionaryEntryDto {
+    pub id: String,
+    pub word: String,
+    pub aliases: Vec<String>,
+}
+
+impl From<crate::dictionary::Entry> for DictionaryEntryDto {
+    fn from(entry: crate::dictionary::Entry) -> Self {
+        Self {
+            id: entry.id(),
+            word: entry.word,
+            aliases: entry.aliases,
+        }
+    }
+}

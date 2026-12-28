@@ -1,3 +1,4 @@
+use crate::dictionary::{dictionary_path, Entry, PersonalDictionary, Problem};
 use crate::dto::{
     DictationEntryDto, DictationOutcomeDto, ModelStatusDto, OnboardingDto, SettingsDto,
     UpdateCheckDto,
@@ -35,7 +36,7 @@ use tokio::sync::Mutex;
 const MODEL_IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const MODEL_IDLE_POLL: Duration = Duration::from_secs(30);
 
-type AppCoordinator = Coordinator<CpalMic, ActiveTranscriber, PlatformInserter, SharedHistory>;
+type AppCoordinator = Coordinator<CpalMic, SpellingTranscriber, PlatformInserter, SharedHistory>;
 
 enum ActiveTranscriber {
     Cloud(CloudTranscriber),
@@ -62,6 +63,66 @@ impl Transcriber for ActiveTranscriber {
             Self::OpenAi(transcriber) => Transcriber::transcribe(transcriber, samples).await,
             Self::Gemini(transcriber) => Transcriber::transcribe(transcriber, samples).await,
         }
+    }
+}
+
+/// The personal dictionary, shared with the live coordinator so an edit works from
+/// the next dictation. `None`: the file is damaged and stays untouched.
+#[derive(Clone)]
+struct SharedDictionary(Arc<SyncMutex<Option<PersonalDictionary>>>);
+
+impl SharedDictionary {
+    fn load() -> Self {
+        let dictionary = PersonalDictionary::load(&dictionary_path())
+            .inspect_err(|error| crate::obs::log(&format!("dictionary not loaded: {error}")))
+            .ok();
+        Self(Arc::new(SyncMutex::new(dictionary)))
+    }
+
+    fn apply(&self, text: &str) -> String {
+        lock_recover(&self.0)
+            .as_ref()
+            .map_or_else(|| text.to_owned(), |dictionary| dictionary.apply(text))
+    }
+
+    fn entries(&self) -> Result<Vec<Entry>, AppError> {
+        lock_recover(&self.0)
+            .as_ref()
+            .map(|dictionary| dictionary.entries().to_vec())
+            .ok_or_else(damaged_dictionary)
+    }
+
+    fn change(
+        &self,
+        action: impl FnOnce(&mut PersonalDictionary) -> Result<(), Problem>,
+    ) -> Result<Vec<Entry>, AppError> {
+        let mut guard = lock_recover(&self.0);
+        let dictionary = guard.as_mut().ok_or_else(damaged_dictionary)?;
+        action(dictionary)?;
+        Ok(dictionary.entries().to_vec())
+    }
+}
+
+fn damaged_dictionary() -> AppError {
+    AppError::not_ready("the dictionary file could not be opened")
+}
+
+/// Any engine with the personal dictionary applied to its transcript, so history
+/// and the inserted text get the same spelling (Mac `DictationCoordinator.end`).
+struct SpellingTranscriber {
+    engine: ActiveTranscriber,
+    dictionary: SharedDictionary,
+}
+
+#[async_trait]
+impl Transcriber for SpellingTranscriber {
+    fn warmup(&self) {
+        self.engine.warmup();
+    }
+
+    async fn transcribe(&self, samples: &[i16]) -> Result<String, SezError> {
+        let text = self.engine.transcribe(samples).await?;
+        Ok(self.dictionary.apply(&text))
     }
 }
 
@@ -131,6 +192,7 @@ pub struct AppController {
     settings_path: PathBuf,
     history_path: PathBuf,
     history: SharedHistory,
+    dictionary: SharedDictionary,
     /// The store of the model the settings currently point at. Swapped whole when
     /// the user picks the other model; both bundles share one directory.
     model_store: SyncMutex<ModelStore>,
@@ -180,6 +242,7 @@ impl AppController {
             settings_path,
             history_path,
             history,
+            dictionary: SharedDictionary::load(),
             model_store: SyncMutex::new(model_store),
             model_status: SyncMutex::new(model_status),
             model_idle: SyncMutex::new(ModelIdlePolicy::new(MODEL_IDLE_TIMEOUT)),
@@ -619,7 +682,7 @@ impl AppController {
                 .await
                 .map_err(|error| AppError::platform(error.to_string()))?,
         };
-        let text = text.trim().to_owned();
+        let text = self.dictionary.apply(text.trim());
         if text.is_empty() {
             return Err(AppError::invalid("no speech recognised in this take"));
         }
@@ -627,6 +690,25 @@ impl AppController {
         copy_text(&text)?;
         self.refresh_recent().await;
         Ok(text)
+    }
+
+    pub fn dictionary_entries(&self) -> Result<Vec<Entry>, AppError> {
+        self.dictionary.entries()
+    }
+
+    pub fn save_dictionary_entry(
+        &self,
+        word: &str,
+        aliases: &[String],
+        replacing: Option<&str>,
+    ) -> Result<Vec<Entry>, AppError> {
+        self.dictionary
+            .change(|dictionary| dictionary.save(word, aliases, replacing, &dictionary_path()))
+    }
+
+    pub fn remove_dictionary_entry(&self, id: &str) -> Result<Vec<Entry>, AppError> {
+        self.dictionary
+            .change(|dictionary| dictionary.remove(id, &dictionary_path()))
     }
 
     fn retry_transcriber(
@@ -1064,7 +1146,10 @@ impl AppController {
         };
         runtime.coordinator = Some(Coordinator::new(
             mic,
-            transcriber,
+            SpellingTranscriber {
+                engine: transcriber,
+                dictionary: self.dictionary.clone(),
+            },
             PlatformInserter::new(),
             self.history.clone(),
         ));

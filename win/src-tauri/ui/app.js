@@ -6,6 +6,20 @@ const strings = {
   ru: {
     general: "Общие",
     paneHistory: "История",
+    paneDictionary: "Мой словарь",
+    dictionaryLead:
+      "Укажите правильное написание. Если sezish слышит слово по-разному, перечислите варианты через запятую.",
+    dictionaryWord: "Как писать",
+    dictionaryAliases: "Как слышится (необязательно)",
+    dictionaryEmpty: "Например, для SwiftUI добавьте вариант «свифт ю ай»",
+    dictionaryConflict: "Такое слово или вариант уже есть в словаре.",
+    dictionarySaveFailed: "Не удалось сохранить словарь.",
+    dictionaryDamaged: "Не удалось открыть файл словаря.",
+    add: "Добавить",
+    save: "Сохранить",
+    cancel: "Отмена",
+    edit: "Изменить",
+    remove: "Удалить",
     quit: "Выйти из sezish",
     version: "Версия",
     checkUpdates: "Проверить обновления",
@@ -90,6 +104,20 @@ const strings = {
   uz: {
     general: "Umumiy",
     paneHistory: "Tarix",
+    paneDictionary: "Lugʼatim",
+    dictionaryLead:
+      "Soʼz qanday yozilishini kiriting. Agar sezish uni xato eshitsa, variantlarni vergul bilan ajrating.",
+    dictionaryWord: "Toʼgʼri yozilishi",
+    dictionaryAliases: "Variantlar (ixtiyoriy)",
+    dictionaryEmpty: "Masalan, SwiftUI uchun «svift yu ay» variantini qoʼshing",
+    dictionaryConflict: "Soʼz yoki variant lugʼatda bor.",
+    dictionarySaveFailed: "Lugʼatni saqlab boʼlmadi.",
+    dictionaryDamaged: "Lugʼatni ochib boʼlmadi.",
+    add: "Qoʼshish",
+    save: "Saqlash",
+    cancel: "Bekor qilish",
+    edit: "Tahrirlash",
+    remove: "Oʼchirish",
     quit: "sezishdan chiqish",
     version: "Versiya",
     checkUpdates: "Yangilanishlarni tekshirish",
@@ -219,6 +247,10 @@ const state = {
   history: fixture.history.map((entry) => ({ ...entry })),
   query: "",
   copiedIndex: null,
+  dictionary: tauriInvoke ? [] : [{ id: "swiftui", word: "SwiftUI", aliases: ["свифт ю ай"] }],
+  dictionaryEditing: null,
+  dictionaryQuery: "",
+  dictionaryDamaged: false,
   retryingIndex: null,
   modelStatus: { ...fixture.modelStatus },
   version: fixture.version,
@@ -276,7 +308,15 @@ function cacheElements() {
     "model-status",
     "open-folder",
     "history-search",
-    "history-list"
+    "history-list",
+    "dictionary-form",
+    "dictionary-word",
+    "dictionary-aliases",
+    "dictionary-cancel",
+    "dictionary-save",
+    "dictionary-search",
+    "dictionary-count",
+    "dictionary-list"
   ].forEach((id) => {
     elements[id] = byId(id);
   });
@@ -338,6 +378,9 @@ function renderText() {
     }
   });
   elements["history-search"].placeholder = t.search;
+  elements["dictionary-search"].placeholder = t.search;
+  elements["dictionary-word"].placeholder = t.dictionaryWord;
+  elements["dictionary-aliases"].placeholder = t.dictionaryAliases;
   if (state.updateMessageIsPreview) {
     state.updateMessage = t.previewUpdateStatus;
   }
@@ -376,6 +419,7 @@ function renderPanes() {
   byId("pane-general").hidden = pane !== "general";
   byId("pane-recognition").hidden = pane !== "recognition";
   byId("pane-history").hidden = pane !== "history";
+  byId("pane-dictionary").hidden = pane !== "dictionary";
   const navPane = pane === "recognition" ? "general" : pane;
   all(".nav-item").forEach((item) => {
     if (item.dataset.pane === navPane) {
@@ -624,6 +668,68 @@ function renderHistory() {
   });
 }
 
+// ---------------------------------------------------------- dictionary --
+
+function renderDictionary() {
+  const t = currentStrings();
+  const editing = state.dictionaryEditing !== null;
+  elements["dictionary-save"].textContent = editing ? t.save : t.add;
+  elements["dictionary-save"].disabled = elements["dictionary-word"].value.trim() === "";
+  elements["dictionary-cancel"].hidden = !editing;
+  // A damaged file is left alone until it is recovered: no form to overwrite it with.
+  elements["dictionary-form"].hidden = state.dictionaryDamaged;
+  elements["dictionary-count"].textContent = String(state.dictionary.length);
+
+  const container = elements["dictionary-list"];
+  container.replaceChildren();
+  if (state.dictionaryDamaged) {
+    return;
+  }
+  const query = state.dictionaryQuery.trim().toLocaleLowerCase();
+  const entries = state.dictionary.filter(
+    (entry) =>
+      !query || [entry.word, ...entry.aliases].some((text) => text.toLocaleLowerCase().includes(query))
+  );
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = query ? t.nothingFound : t.dictionaryEmpty;
+    container.append(empty);
+    return;
+  }
+  const card = document.createElement("div");
+  card.className = "card";
+  entries.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = "history-row dictionary-row";
+    const word = document.createElement("span");
+    word.className = "dictionary-word";
+    word.textContent = entry.word;
+    const aliases = document.createElement("span");
+    aliases.className = "history-text dictionary-variants";
+    aliases.textContent = entry.aliases.join(", ");
+    row.append(
+      word,
+      aliases,
+      dictionaryAction("pencil", `${t.edit}: ${entry.word}`, () => editDictionaryEntry(entry)),
+      dictionaryAction("trash", `${t.remove}: ${entry.word}`, () => removeDictionaryEntry(entry.id))
+    );
+    card.append(row);
+  });
+  container.append(card);
+}
+
+function dictionaryAction(icon, label, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "history-copy";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.append(iconUse(icon));
+  button.addEventListener("click", action);
+  return button;
+}
+
 function renderAll() {
   elements["preview-banner"].hidden = !state.previewBannerVisible;
   renderText();
@@ -631,6 +737,7 @@ function renderAll() {
   renderGeneral();
   renderRecognition();
   renderHistory();
+  renderDictionary();
   renderErrors();
 }
 
@@ -724,6 +831,18 @@ async function fixtureInvoke(command, args = {}) {
       return state.history[args.index].text;
     case "history_entries":
       return state.history.map((entry) => ({ ...entry }));
+    case "dictionary_entries":
+      return state.dictionary.map((entry) => ({ ...entry }));
+    case "save_dictionary_entry": {
+      const id = args.word.trim().toLocaleLowerCase();
+      const rest = state.dictionary.filter((entry) => entry.id !== args.replacing);
+      if (rest.some((entry) => entry.id === id)) throw { kind: "conflict", message: "conflict" };
+      return [...rest, { id, word: args.word.trim(), aliases: args.aliases }].sort((a, b) =>
+        a.id < b.id ? -1 : 1
+      );
+    }
+    case "remove_dictionary_entry":
+      return state.dictionary.filter((entry) => entry.id !== args.id);
     case "model_download_status":
       if (state.modelStatus.kind === "downloading") {
         const next = Math.min(1, state.modelStatus.fraction + 0.18);
@@ -1102,6 +1221,65 @@ async function refreshHistory() {
   renderHistory();
 }
 
+function resetDictionaryForm() {
+  state.dictionaryEditing = null;
+  elements["dictionary-word"].value = "";
+  elements["dictionary-aliases"].value = "";
+  setError("dictionary", null);
+}
+
+function editDictionaryEntry(entry) {
+  state.dictionaryEditing = entry.id;
+  elements["dictionary-word"].value = entry.word;
+  elements["dictionary-aliases"].value = entry.aliases.join(", ");
+  setError("dictionary", null);
+  renderDictionary();
+  elements["dictionary-word"].focus();
+}
+
+async function refreshDictionary() {
+  try {
+    state.dictionary = await invoke("dictionary_entries");
+    state.dictionaryDamaged = false;
+  } catch {
+    state.dictionaryDamaged = true;
+    setError("dictionary", currentStrings().dictionaryDamaged);
+  }
+  renderDictionary();
+}
+
+/// The backend answers with the whole new list; a refusal keeps the form as typed.
+async function changeDictionary(command, args) {
+  const t = currentStrings();
+  try {
+    state.dictionary = await invoke(command, args);
+    resetDictionaryForm();
+  } catch (error) {
+    const conflict = error && error.kind === "conflict";
+    setError("dictionary", conflict ? t.dictionaryConflict : t.dictionarySaveFailed);
+  }
+  renderDictionary();
+  elements["dictionary-word"].focus();
+}
+
+async function saveDictionaryEntry() {
+  const word = elements["dictionary-word"].value;
+  if (word.trim() === "") {
+    return;
+  }
+  const aliases = elements["dictionary-aliases"].value
+    .split(",")
+    .map((alias) => alias.trim())
+    .filter(Boolean);
+  state.dictionaryQuery = "";
+  elements["dictionary-search"].value = "";
+  await changeDictionary("save_dictionary_entry", { word, aliases, replacing: state.dictionaryEditing });
+}
+
+function removeDictionaryEntry(id) {
+  return changeDictionary("remove_dictionary_entry", { id });
+}
+
 async function checkForUpdates() {
   setError("updates", null);
   state.updateMessage = "";
@@ -1124,6 +1302,9 @@ function showPane(pane) {
   elements["history-search"].value = state.query;
   if (pane === "history") {
     refreshHistory();
+  }
+  if (pane === "dictionary") {
+    refreshDictionary();
   }
 }
 
@@ -1211,6 +1392,19 @@ function bindEvents() {
   elements["history-search"].addEventListener("input", (event) => {
     state.query = event.target.value;
     renderHistory();
+  });
+  elements["dictionary-form"].addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveDictionaryEntry();
+  });
+  elements["dictionary-word"].addEventListener("input", renderDictionary);
+  elements["dictionary-cancel"].addEventListener("click", () => {
+    resetDictionaryForm();
+    renderDictionary();
+  });
+  elements["dictionary-search"].addEventListener("input", (event) => {
+    state.dictionaryQuery = event.target.value;
+    renderDictionary();
   });
   // The window stays alive in the tray; coming back to it shows fresh dictations.
   window.addEventListener("focus", () => {

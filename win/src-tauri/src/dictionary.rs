@@ -77,7 +77,7 @@ impl PersonalDictionary {
                 replacements.insert(key, entry.word.clone());
             }
         }
-        let pattern = rules(&replacements).map_err(Box::new)?;
+        let pattern = rules(&replacements)?;
         Ok(Self {
             entries,
             replacements,
@@ -138,13 +138,52 @@ impl PersonalDictionary {
         fs::rename(&draft, path)
     }
 
+    /// A transcript the rules cannot be run on comes back as it was: a dictation is
+    /// never lost to the dictionary.
     pub fn apply(&self, text: &str) -> String {
-        todo!("apply {} rules to {text}", self.replacements.len())
+        let Some(pattern) = &self.pattern else {
+            return text.to_owned();
+        };
+        let mut result = String::with_capacity(text.len());
+        let mut start = 0;
+        for captures in pattern.captures_iter(text) {
+            let Ok(captures) = captures else {
+                return text.to_owned();
+            };
+            let Some(heard) = captures.get(1) else {
+                continue;
+            };
+            let Some(word) = self.replacements.get(&clean(heard.as_str()).to_lowercase()) else {
+                continue;
+            };
+            result.push_str(&text[start..heard.start()]);
+            result.push_str(word);
+            start = heard.end();
+        }
+        result.push_str(&text[start..]);
+        result
     }
 }
 
-fn rules(_replacements: &HashMap<String, String>) -> Result<Option<Regex>, fancy_regex::Error> {
-    Ok(None)
+/// Same expression as the Mac: the longest variant first, whole words only, and
+/// addresses, paths and domains matched ahead of the rules so they are skipped.
+/// The only capture is a whole rule.
+fn rules(replacements: &HashMap<String, String>) -> Result<Option<Regex>, Box<fancy_regex::Error>> {
+    if replacements.is_empty() {
+        return Ok(None);
+    }
+    let mut variants: Vec<&String> = replacements.keys().collect();
+    variants.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let choices = variants
+        .into_iter()
+        .map(|variant| fancy_regex::escape(variant).replace(' ', r"[ \t]+"))
+        .collect::<Vec<_>>()
+        .join("|");
+    let protected = r"(?<!\S)\S*[/@\\]\S*|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+";
+    let edge = r"[\p{L}\p{M}\p{N}_'’ʻʼ-]";
+    Regex::new(&format!("(?i){protected}|(?<!{edge})({choices})(?!{edge})"))
+        .map(Some)
+        .map_err(Box::new)
 }
 
 pub fn dictionary_path() -> PathBuf {
