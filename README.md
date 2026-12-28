@@ -1,7 +1,7 @@
 <p align="right"><b>English</b> · <a href="./README.ru.md">Русский</a></p>
 
 <p align="center">
-  <img src="assets/hero.webp" alt="A voice waveform turning into lines of text at the cursor" width="100%">
+  <img src="assets/header.png" alt="SEZI.SH, voice typing for Mac and Windows" width="100%">
 </p>
 
 <h1 align="center">sezish</h1>
@@ -53,8 +53,6 @@ The circle on screen grows into a pill and shows your last words. Paler words ma
 | **AI meeting summary** through your own Claude Code or Codex | ✅ | – |
 
 ### Meetings become text you can search
-
-<p align="center"><img src="assets/meetings.webp" alt="Several voices merging into one timeline" width="760"></p>
 
 The Mac app records Zoom, Google Meet, Telegram or anything else that plays sound, and writes the transcript on your computer.
 

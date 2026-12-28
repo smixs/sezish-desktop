@@ -1,7 +1,7 @@
 <p align="right"><a href="./README.md">English</a> · <b>Русский</b></p>
 
 <p align="center">
-  <img src="assets/hero.webp" alt="Звуковая волна превращается в строки текста у курсора" width="100%">
+  <img src="assets/header-ru.png" alt="SEZI.SH, голосовой ввод для Mac и Windows" width="100%">
 </p>
 
 <h1 align="center">sezish</h1>
@@ -53,8 +53,6 @@
 | **Резюме встречи** через твой Claude Code или Codex | ✅ | – |
 
 ### Встреча превращается в текст
-
-<p align="center"><img src="assets/meetings.webp" alt="Несколько голосов сходятся в одну ленту" width="760"></p>
 
 Приложение для Mac записывает Zoom, Google Meet, Telegram и любой другой звук и расшифровывает его на твоём компьютере.
 
