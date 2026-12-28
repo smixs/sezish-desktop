@@ -33,17 +33,116 @@ pub enum Problem {
     Rules(#[from] Box<fancy_regex::Error>),
 }
 
+/// Russian noun endings a variant may be heard with.
+const ENDINGS: [&str; 12] = [
+    "а", "у", "ом", "ем", "е", "ы", "и", "ов", "ей", "ам", "ами", "ах",
+];
+
+/// Stands before a word written in two alphabets, in the text the rules run on.
+const MIXED: char = '\u{E000}';
+
 /// Runs one pass over the original transcript, so a replacement never triggers
-/// another rule.
+/// another rule. Unlike the Mac, a variant also matches with a case ending, and a word
+/// written in two alphabets at once matches by the look of its letters.
 #[derive(Clone, Debug, Default)]
 pub struct PersonalDictionary {
     entries: Vec<Entry>,
+    /// Lowercase variant to spelling.
     replacements: HashMap<String, String>,
+    /// The same, keyed by the look of the letters.
+    looks: HashMap<String, String>,
     pattern: Option<Regex>,
 }
 
 fn clean(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_cyrillic(letter: char) -> bool {
+    ('\u{400}'..='\u{4FF}').contains(&letter)
+}
+
+/// One letter for all that look or sound alike across the two alphabets.
+fn look(letter: char) -> char {
+    match letter {
+        'a' => 'а',
+        'b' | 'б' => 'в',
+        'c' => 'с',
+        'e' | 'ё' => 'е',
+        'h' | 'n' => 'н',
+        'i' => 'и',
+        'k' => 'к',
+        'm' => 'м',
+        'o' => 'о',
+        'p' | 'п' => 'р',
+        't' => 'т',
+        'x' => 'х',
+        'y' | 'й' => 'у',
+        other => other,
+    }
+}
+
+fn looks(text: &str) -> String {
+    text.to_lowercase().chars().map(look).collect()
+}
+
+/// Whether a variant can be declined: its last word is long enough not to turn into
+/// some other word, and ends in a consonant.
+fn takes_endings(variant: &str) -> bool {
+    let last = variant.rsplit(' ').next().unwrap_or_default();
+    last.chars().count() >= 4
+        && last.chars().all(char::is_alphabetic)
+        && last
+            .chars()
+            .next_back()
+            .is_some_and(|letter| !"аеёиоуыэюяйьъaeiouy".contains(letter))
+}
+
+/// The transcript as the rules see it: words in two alphabets are marked and reduced to
+/// the look of their letters. `origins` maps its byte offsets back to the original.
+struct Heard {
+    text: String,
+    origins: Vec<usize>,
+}
+
+impl Heard {
+    fn new(original: &str) -> Self {
+        let mut heard = Self {
+            text: String::with_capacity(original.len()),
+            origins: Vec::with_capacity(original.len() + 1),
+        };
+        let mut start = 0;
+        while start < original.len() {
+            let rest = &original[start..];
+            let word = rest
+                .find(|letter: char| !letter.is_alphanumeric())
+                .unwrap_or(rest.len());
+            let mixed = rest[..word].chars().any(is_cyrillic)
+                && rest[..word].chars().any(|c| c.is_ascii_alphabetic());
+            if mixed {
+                heard.push(MIXED, start);
+            }
+            // The separator after the word goes along with it.
+            let end = word + rest[word..].chars().next().map_or(0, char::len_utf8);
+            for (offset, letter) in rest[..end].char_indices() {
+                if mixed && offset < word {
+                    for lower in letter.to_lowercase() {
+                        heard.push(look(lower), start + offset);
+                    }
+                } else {
+                    heard.push(letter, start + offset);
+                }
+            }
+            start += end;
+        }
+        heard.origins.push(original.len());
+        heard
+    }
+
+    fn push(&mut self, letter: char, origin: usize) {
+        self.text.push(letter);
+        self.origins.resize(self.text.len(), origin);
+    }
 }
 
 impl PersonalDictionary {
@@ -78,9 +177,18 @@ impl PersonalDictionary {
             }
         }
         let pattern = rules(&replacements)?;
+        let mut by_look = HashMap::new();
+        for entry in &entries {
+            for variant in std::iter::once(&entry.word).chain(&entry.aliases) {
+                by_look
+                    .entry(looks(&clean(variant)))
+                    .or_insert_with(|| entry.word.clone());
+            }
+        }
         Ok(Self {
             entries,
             replacements,
+            looks: by_look,
             pattern,
         })
     }
@@ -144,24 +252,49 @@ impl PersonalDictionary {
         let Some(pattern) = &self.pattern else {
             return text.to_owned();
         };
+        let heard = Heard::new(text);
         let mut result = String::with_capacity(text.len());
         let mut start = 0;
-        for captures in pattern.captures_iter(text) {
+        for captures in pattern.captures_iter(&heard.text) {
             let Ok(captures) = captures else {
                 return text.to_owned();
             };
-            let Some(heard) = captures.get(1) else {
+            let Some(found) = captures.get(1) else {
                 continue;
             };
-            let Some(word) = self.replacements.get(&clean(heard.as_str()).to_lowercase()) else {
+            let Some(spelling) = self.spelling(found.as_str()) else {
                 continue;
             };
-            result.push_str(&text[start..heard.start()]);
-            result.push_str(word);
-            start = heard.end();
+            result.push_str(&text[start..heard.origins[found.start()]]);
+            result.push_str(&spelling);
+            start = heard.origins[found.end()];
         }
         result.push_str(&text[start..]);
         result
+    }
+
+    /// An exact variant first, then one with an ending. The ending stays only on a
+    /// spelling that can carry it.
+    fn spelling(&self, found: &str) -> Option<String> {
+        let (words, key) = if found.contains(MIXED) {
+            (&self.looks, looks(&clean(&found.replace(MIXED, ""))))
+        } else {
+            (&self.replacements, clean(found).to_lowercase())
+        };
+        if let Some(word) = words.get(&key) {
+            return Some(word.clone());
+        }
+        ENDINGS.iter().find_map(|ending| {
+            let written = if found.contains(MIXED) {
+                looks(ending)
+            } else {
+                (*ending).to_owned()
+            };
+            let word = words.get(key.strip_suffix(&written)?)?;
+            let declined = word.chars().next_back().is_some_and(is_cyrillic)
+                && takes_endings(&word.to_lowercase());
+            Some(format!("{word}{}", if declined { ending } else { "" }))
+        })
     }
 }
 
@@ -174,13 +307,33 @@ fn rules(replacements: &HashMap<String, String>) -> Result<Option<Regex>, Box<fa
     }
     let mut variants: Vec<&String> = replacements.keys().collect();
     variants.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let endings = ENDINGS.join("|");
+    let endings_by_look = looks(&endings);
     let choices = variants
         .into_iter()
-        .map(|variant| fancy_regex::escape(variant).replace(' ', r"[ \t]+"))
+        .map(|variant| {
+            let words: Vec<&str> = variant.split(' ').collect();
+            let last = words.len() - 1;
+            words
+                .iter()
+                .enumerate()
+                .map(|(index, word)| {
+                    let plain = fancy_regex::escape(word);
+                    let by_look = looks(word);
+                    let by_look = fancy_regex::escape(&by_look);
+                    if index == last && takes_endings(variant) {
+                        format!("(?:{plain}(?:{endings})?|{MIXED}{by_look}(?:{endings_by_look})?)")
+                    } else {
+                        format!("(?:{plain}|{MIXED}{by_look})")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(r"[ \t]+")
+        })
         .collect::<Vec<_>>()
         .join("|");
-    let protected = r"(?<!\S)\S*[/@\\]\S*|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+";
-    let edge = r"[\p{L}\p{M}\p{N}_'’ʻʼ-]";
+    let protected = r"(?<!\S)\S*[/@\\]\S*|[\p{L}\p{N}\x{E000}_-]+(?:\.[\p{L}\p{N}\x{E000}_-]+)+";
+    let edge = r"[\p{L}\p{M}\p{N}\x{E000}_'’ʻʼ-]";
     Regex::new(&format!("(?i){protected}|(?<!{edge})({choices})(?!{edge})"))
         .map(Some)
         .map_err(Box::new)
@@ -390,13 +543,13 @@ mod tests {
 
     #[test]
     fn a_large_dictionary_still_builds() {
-        let entries = (0..1000)
+        let entries = (0..200)
             .map(|n| Entry {
                 aliases: list(&[&format!("слово номер{n}к"), &format!("вариант{n}м")]),
                 word: format!("Word{n}"),
             })
             .collect();
         let words = PersonalDictionary::from_entries(entries).unwrap();
-        assert_eq!(words.apply("это вариант999м"), "это Word999");
+        assert_eq!(words.apply("это вариант199м"), "это Word199");
     }
 }

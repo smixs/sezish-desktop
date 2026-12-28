@@ -8,7 +8,7 @@ const strings = {
     paneHistory: "История",
     paneDictionary: "Мой словарь",
     dictionaryLead:
-      "Укажите правильное написание. Если sezish слышит слово по-разному, перечислите варианты через запятую.",
+      "Укажите правильное написание. Если sezish слышит слово по-разному, перечислите варианты через запятую. Падежи добавлять не нужно.",
     dictionaryWord: "Как писать",
     dictionaryAliases: "Как слышится (необязательно)",
     dictionaryEmpty: "Например, для SwiftUI добавьте вариант «свифт ю ай»",
@@ -106,7 +106,7 @@ const strings = {
     paneHistory: "Tarix",
     paneDictionary: "Lugʼatim",
     dictionaryLead:
-      "Soʼz qanday yozilishini kiriting. Agar sezish uni xato eshitsa, variantlarni vergul bilan ajrating.",
+      "Soʼz qanday yozilishini kiriting. Agar sezish uni xato eshitsa, variantlarni vergul bilan ajrating. Ruscha kelishik qoʼshimchalarini yozish shart emas.",
     dictionaryWord: "Toʼgʼri yozilishi",
     dictionaryAliases: "Variantlar (ixtiyoriy)",
     dictionaryEmpty: "Masalan, SwiftUI uchun «svift yu ay» variantini qoʼshing",
