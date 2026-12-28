@@ -525,6 +525,7 @@ impl AppController {
             runtime.settings.language = language;
             runtime.settings.save(&self.settings_path)?;
         }
+        self.refresh_language().await;
         self.settings().await
     }
 
@@ -1308,6 +1309,16 @@ impl AppController {
 
     async fn refresh_tray(&self) {
         self.tray.set_phase(&self.app, TrayPhase::Idle);
+        self.refresh_language().await;
+    }
+
+    /// The whole menu in the language of the settings; the phase stays as it is.
+    async fn refresh_language(&self) {
+        let language = {
+            let runtime = self.runtime.lock().await;
+            self.language_of(&runtime.settings)
+        };
+        self.tray.set_language(&self.app, language);
         self.refresh_recent().await;
         self.refresh_model_menu().await;
     }
