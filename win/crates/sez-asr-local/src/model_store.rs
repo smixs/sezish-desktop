@@ -40,6 +40,8 @@ impl AsrModel {
     /// Files that make up the bundle, with the exact byte sizes to validate against.
     pub fn files(self) -> Vec<ModelFile> {
         match self {
+            // Only the files the engine reads: the host also has a config.json, and
+            // requiring it broke installs when it changed.
             Self::Multilingual => vec![
                 ModelFile {
                     name: "multilingual_ctc.int8.onnx".to_owned(),
@@ -49,13 +51,7 @@ impl AsrModel {
                     name: "multilingual_vocab.txt".to_owned(),
                     size: 393,
                 },
-                ModelFile {
-                    name: "config.json".to_owned(),
-                    size: 152,
-                },
             ],
-            // No config.json here: nothing reads it, and the multilingual set already
-            // owns that file name in the shared directory.
             Self::RuEnPunctuated => vec![
                 ModelFile {
                     name: "v3_e2e_ctc.int8.onnx".to_owned(),
