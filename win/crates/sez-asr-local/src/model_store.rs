@@ -227,10 +227,6 @@ mod tests {
                     name: "multilingual_vocab.txt".to_owned(),
                     size: 393,
                 },
-                ModelFile {
-                    name: "config.json".to_owned(),
-                    size: 152,
-                },
             ]
         );
     }
@@ -362,5 +358,63 @@ mod tests {
         let store = ModelStore::new(Some(directory.path().to_path_buf()), Some(vec![file]));
 
         assert!(store.is_ready());
+    }
+
+    /// The real multilingual manifest with the weights shrunk to 8 bytes, fully on disk.
+    fn multilingual_fixture(config_size: Option<usize>) -> (ModelStore, TempDir) {
+        let directory = TempDir::new().expect("temporary directory should be created");
+        let mut files = AsrModel::Multilingual.files();
+        for file in &mut files {
+            if file.name.ends_with(".onnx") {
+                file.size = 8;
+            }
+            if file.name != "config.json" {
+                fs::write(
+                    directory.path().join(&file.name),
+                    vec![0; file.size as usize],
+                )
+                .expect("needed fixture should be written");
+            }
+        }
+        if let Some(size) = config_size {
+            fs::write(directory.path().join("config.json"), vec![0; size])
+                .expect("config fixture should be written");
+        }
+        let store = ModelStore::new(Some(directory.path().to_path_buf()), Some(files));
+        (store, directory)
+    }
+
+    /// `None` — never downloaded, 152 — an old install, 186 — what the host serves today.
+    #[test]
+    fn multilingual_is_ready_whatever_the_config_is() {
+        for config_size in [None, Some(152), Some(186)] {
+            let (store, directory) = multilingual_fixture(config_size);
+
+            assert!(store.is_ready(), "config.json: {config_size:?}");
+            // Checking an install never touches the file an older version left behind.
+            let left = fs::metadata(directory.path().join("config.json"))
+                .ok()
+                .map(|metadata| metadata.len() as usize);
+            assert_eq!(left, config_size);
+        }
+    }
+
+    #[test]
+    fn multilingual_still_rejects_a_truncated_or_absent_needed_file() {
+        for name in ["multilingual_ctc.int8.onnx", "multilingual_vocab.txt"] {
+            let (store, _directory) = multilingual_fixture(Some(152));
+            let needed = store
+                .files
+                .iter()
+                .find(|file| file.name == name)
+                .expect("needed file should be in the manifest");
+
+            fs::write(store.local_path(needed), vec![0; needed.size as usize - 1])
+                .expect("truncated fixture should be written");
+            assert_eq!(store.missing_files(), vec![needed]);
+
+            fs::remove_file(store.local_path(needed)).expect("fixture should be removed");
+            assert_eq!(store.missing_files(), vec![needed]);
+        }
     }
 }

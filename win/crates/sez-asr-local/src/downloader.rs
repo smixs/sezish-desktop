@@ -130,6 +130,7 @@ impl Default for ModelDownloader {
 #[cfg(test)]
 mod tests {
     use super::{ModelDownloadError, ModelDownloader};
+    use crate::{AsrModel, ModelStore};
     use httpmock::prelude::*;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -330,5 +331,52 @@ mod tests {
             .expect("empty-start download should succeed");
 
         response.assert_calls_async(1).await;
+    }
+
+    /// The host serves a config.json of another size than it used to; nothing reads it,
+    /// so it must be neither fetched nor able to fail the install.
+    #[tokio::test]
+    async fn multilingual_installs_without_asking_for_the_config() {
+        let server = MockServer::start_async().await;
+        let directory = TempDir::new().expect("temporary directory should be created");
+        let mut files = AsrModel::Multilingual.files();
+        for file in &mut files {
+            if file.name.ends_with(".onnx") {
+                file.size = 8;
+            }
+        }
+        let mut store = ModelStore::new(Some(directory.path().to_path_buf()), Some(files));
+        store.remote_base = server.url("/");
+        let mut needed = Vec::new();
+        for (name, size) in [
+            ("multilingual_ctc.int8.onnx", 8),
+            ("multilingual_vocab.txt", 393),
+        ] {
+            needed.push(
+                server
+                    .mock_async(|when, then| {
+                        when.method(GET).path(format!("/{name}"));
+                        then.status(200).body("x".repeat(size));
+                    })
+                    .await,
+            );
+        }
+        let config = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/config.json");
+                then.status(200).body("x".repeat(186));
+            })
+            .await;
+
+        ModelDownloader::new()
+            .download_missing(&store)
+            .await
+            .expect("the needed files should be enough");
+
+        assert!(store.is_ready());
+        for mock in needed {
+            mock.assert_calls_async(1).await;
+        }
+        config.assert_calls_async(0).await;
     }
 }
