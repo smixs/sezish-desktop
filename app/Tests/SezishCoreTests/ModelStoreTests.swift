@@ -92,4 +92,67 @@ private let fixtureFiles = [
         #expect(left == ["other.bin"])
         #expect(store.missingFiles == fixtureFiles)
     }
+
+    // MARK: - The multilingual bundle needs only what the engine reads
+
+    @Test func multilingualNeedsExactlyItsWeightsAndVocab() {
+        #expect(AsrModel.multilingual.files == [
+            ModelFile(name: "multilingual_ctc.int8.onnx", size: 224_762_204),
+            ModelFile(name: "multilingual_vocab.txt", size: 393),
+        ])
+        #expect(ModelStore.gigaamFiles == AsrModel.multilingual.files)
+    }
+
+    /// `nil` — never downloaded, 152 — an old install, 186 — what the host serves today.
+    @Test(arguments: [nil, 152, 186] as [Int?])
+    func multilingualIsCompleteWhateverTheConfigIs(configSize: Int?) throws {
+        let (store, dir) = try multilingualFixture(configSize: configSize)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        #expect(store.isComplete)
+        #expect(store.missingFiles.isEmpty)
+        // Checking an install never touches the file an older version left behind.
+        let config = dir.appendingPathComponent("config.json")
+        #expect((try? Data(contentsOf: config))?.count == configSize)
+    }
+
+    @Test(arguments: ["multilingual_ctc.int8.onnx", "multilingual_vocab.txt"])
+    func multilingualStillRejectsATruncatedOrAbsentNeededFile(name: String) throws {
+        let (store, dir) = try multilingualFixture(configSize: 152)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let needed = try #require(store.files.first { $0.name == name })
+
+        try Data(repeating: 0, count: needed.size - 1).write(to: store.localURL(for: needed))
+        #expect(store.missingFiles == [needed])
+
+        try FileManager.default.removeItem(at: store.localURL(for: needed))
+        #expect(store.missingFiles == [needed])
+    }
+
+    @Test func removingTheMultilingualModelDeletesItsNeededFiles() throws {
+        let (store, dir) = try multilingualFixture(configSize: 152)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        try store.remove()
+
+        #expect(!store.isComplete)
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(left == ["config.json"])
+    }
+}
+
+/// The real multilingual manifest with the weights shrunk to 8 bytes, fully on disk.
+private func multilingualFixture(configSize: Int?) throws -> (store: ModelStore, directory: URL) {
+    let dir = tmpDir()
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let files = AsrModel.multilingual.files.map {
+        $0.name.hasSuffix(".onnx") ? ModelFile(name: $0.name, size: 8) : $0
+    }
+    for file in files where file.name != "config.json" {
+        try Data(repeating: 0, count: file.size).write(to: dir.appendingPathComponent(file.name))
+    }
+    if let configSize {
+        try Data(repeating: 0, count: configSize).write(to: dir.appendingPathComponent("config.json"))
+    }
+    return (ModelStore(root: dir, files: files), dir)
 }

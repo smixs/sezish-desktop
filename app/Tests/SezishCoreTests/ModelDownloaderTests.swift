@@ -69,6 +69,29 @@ private func tmpDir() -> URL {
 // MARK: - Tests
 
 @Suite(.serialized) struct ModelDownloaderTests {
+    /// The host serves a config.json of another size than it used to; nothing reads it,
+    /// so it must be neither fetched nor able to fail the install.
+    @Test func multilingualInstallsWithoutAskingForTheConfig() async throws {
+        let dir = tmpDir()
+        defer { try? FileManager.default.removeItem(at: dir); MockURLProtocol.set(nil) }
+        let files = AsrModel.multilingual.files.map {
+            $0.name.hasSuffix(".onnx") ? ModelFile(name: $0.name, size: 8) : $0
+        }
+        let store = ModelStore(root: dir, files: files)
+        let served = ["multilingual_ctc.int8.onnx": 8, "multilingual_vocab.txt": 393, "config.json": 186]
+        let asked = Box<[String]>([])
+        MockURLProtocol.set { request in
+            let name = request.url!.lastPathComponent
+            asked.wrapped += [name]
+            return MockResponse(status: 200, headers: [:], body: Data(repeating: 0, count: served[name] ?? 0))
+        }
+
+        try await ModelDownloader(configuration: mockConfiguration()).downloadMissing(store)
+
+        #expect(store.isComplete)
+        #expect(asked.wrapped == ["multilingual_ctc.int8.onnx", "multilingual_vocab.txt"])
+    }
+
     @Test func freshDownloadWritesFileWithCorrectSize() async throws {
         let dir = tmpDir()
         defer { try? FileManager.default.removeItem(at: dir); MockURLProtocol.set(nil) }
