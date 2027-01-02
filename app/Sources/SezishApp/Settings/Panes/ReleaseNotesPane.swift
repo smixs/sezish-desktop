@@ -10,6 +10,13 @@ struct ReleaseNotesPane: View {
             VStack(alignment: .leading, spacing: 16) {
                 SettingsPageTitle(title: state.strings.newsTitle + " · " + AppState.version)
                 SettingsCard {
+                    SettingsRow(icon: "arrow.down.circle", title: uz ? "Asosiy model yana oʼrnatiladi" : "Основная модель снова устанавливается",
+                        hint: uz
+                            ? "Rus, oʼzbek, qozoq va qirgʼiz tillari uchun model oxirigacha yuklanmayotgan edi. Endi yuklanadi."
+                            : "Модель для русского, узбекского, казахского и кыргызского не докачивалась до конца. Теперь скачивается.",
+                        divider: false) { EmptyView() }
+                }
+                SettingsCard {
                     SettingsRow(icon: "text.bubble", title: uz ? "Matn gapirayotganda koʼrinadi" : "Текст виден, пока говоришь",
                         hint: uz
                             ? "Diktovka paytida doira kengayadi va oxirgi soʼzlarni koʼrsatadi. Barcha mahalliy modellarda ishlaydi."
