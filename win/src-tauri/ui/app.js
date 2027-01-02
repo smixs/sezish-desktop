@@ -228,7 +228,7 @@ const fixture = {
     { text: "Ertaga soat oʼnda qoʼngʼiroq bor.", recorded_at: now - 90_000 }
   ],
   modelStatus: { kind: "ready" },
-  version: "0.1.12-preview"
+  version: "0.1.13-preview"
 };
 
 const GEMINI_IN_RELEASE = false;
