@@ -31,11 +31,11 @@ public struct ModelStore: Sendable, Equatable {
     public static let defaultRemoteBase = URL(
         string: "https://huggingface.co/istupakov/gigaam-multilingual-ctc-onnx/resolve/main/")!
 
-    /// GigaAM multilingual CTC, int8 quantized (ONNX).
+    /// GigaAM multilingual CTC, int8 quantized (ONNX). Only the files the engine reads:
+    /// the host also has a config.json, and requiring it broke installs when it changed.
     public static let gigaamFiles: [ModelFile] = [
         ModelFile(name: "multilingual_ctc.int8.onnx", size: 224_762_204),
         ModelFile(name: "multilingual_vocab.txt", size: 393),
-        ModelFile(name: "config.json", size: 152),
     ]
 
     public init(

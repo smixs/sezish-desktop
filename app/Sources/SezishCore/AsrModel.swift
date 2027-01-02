@@ -34,8 +34,6 @@ public enum AsrModel: String, Sendable, CaseIterable {
     }
 
     public var files: [ModelFile] {
-        // The multilingual set also downloads a config.json the app never reads.
-        if self == .multilingual { return ModelStore.gigaamFiles }
         switch runtime {
         case .ctc(let weights, let vocab): return [weights, vocab]
         case .tinyAsr(let recognizer, let vad, let detector): return [recognizer, vad, detector]
